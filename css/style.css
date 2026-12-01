@@ -183,7 +183,16 @@ select.input option{background:var(--card);color:var(--text)}
 .filter-actions{margin-left:auto;display:flex;gap:10px}
 
 /* 表格 */
-.tbl-wrap{background:var(--card);border:1px solid var(--line-soft);border-radius:var(--radius);padding:0;margin-top:20px;overflow:hidden}
+/* 列表卡片改成纵向 flex：表格在上面保持自然高度，分页器用 margin-top:auto
+   沉到卡片最底部。这样只有 1 条或 0 条记录时，分页器不会尴尬地「悬」在表格下方
+   的半空中，而是稳稳贴着卡片底边；记录多时表格撑满，分页器自然跟在后面。 */
+/* 反馈管理页：外层 #feedback-admin-view 是 dash-main 的最后一个直接子元素，
+   被 flex:1 撑满整屏，但里面的列表卡片本来只按内容高度显示，下方留一大片空白。
+   这里让外层变成纵向 flex，列表卡片 flex:1 吃掉剩余高度，和检测历史页一样自然延伸到底。 */
+#feedback-admin-view{display:flex;flex-direction:column;min-height:0}
+#feedback-admin-view>.tbl-wrap{flex:1 1 auto;min-height:0}
+.tbl-wrap{background:var(--card);border:1px solid var(--line-soft);border-radius:var(--radius);padding:0;margin-top:20px;overflow:hidden;display:flex;flex-direction:column}
+.tbl-wrap>table.data{flex:0 0 auto}
 table.data{width:100%;border-collapse:collapse;table-layout:fixed}
 table.data th,table.data td{padding:14px 16px;text-align:center;border-bottom:1px solid var(--line-soft);font-size:14px;vertical-align:middle}
 table.data th{background:var(--card-2);color:var(--text-2);font-weight:600;font-size:13.5px}
@@ -197,7 +206,9 @@ table.data .op-del{color:var(--red);cursor:pointer;font-weight:500}
 #lightbox img, #lightbox video{cursor:default}
 table.data .op-del:hover{text-decoration:underline}
 .status-badge{display:inline-block;font-size:12px;font-weight:600;padding:3px 10px;border-radius:5px;background:rgba(90,169,108,.18);color:#7ed193}
-.pager{display:flex;align-items:center;gap:10px;padding:14px 20px;font-size:13.5px;color:var(--text-2)}
+/* 分页器贴底：在纵向 flex 卡片里把剩余空间吃掉，自己落到最底部。
+   统一居中显示（第 X / Y 页 · 共 N 条），和检测历史页标杆一致。 */
+.pager{display:flex;align-items:center;justify-content:center;gap:10px;padding:14px 20px;font-size:13.5px;color:var(--text-2);margin-top:auto;border-top:1px solid var(--line-soft)}
 .pager button{width:32px;height:32px;border-radius:7px;border:1px solid var(--line);background:var(--card-2);color:var(--text-2);font-size:14px}
 .pager button.cur{background:var(--accent);color:#fff;border-color:var(--accent)}
 .pager button:hover:not(.cur){border-color:var(--accent);color:var(--accent)}
@@ -376,14 +387,24 @@ input[type=checkbox]:disabled{opacity:.45;cursor:not-allowed}
 .cur-model .ms-cell{text-align:right}
 .cur-model .ms-lbl{font-size:11px;color:var(--text-3)}
 .cur-model .ms-val{font-size:16px;font-weight:700;color:var(--accent);font-family:monospace}
+/* 已加载模型卡片：工具栏 + 模型网格包在一个 panel 里，跟历史任务卡片口径一致。
+   panel 自己是 dash-main 最后一个子元素会被 flex:1 撑满，所以内部让网格按内容高度排，
+   不要把卡片一起拉长（老代码里这条补丁挂在 .dash-main>.model-grid 上，现在多了一层 panel，
+   选择器要跟着改成 panel 内的网格）。 */
+.model-list-panel{margin-top:18px;display:flex;flex-direction:column}
+.model-list-panel .model-grid{margin-top:16px;align-content:start}
+/* 分页器贴到卡片底边：抵消 panel 的左右/下 padding，分隔线横贯整张卡片 */
+/* 分页器贴卡片底边：左右/底部用负 margin 抵消 panel 的 padding，让分隔线横贯整卡；
+   顶部必须保留 margin-top:auto（不能写进 margin 四值简写里覆盖掉），
+   否则 panel 撑满屏幕后分页器仍贴在卡片内容下方、下面留一大片空白。 */
+.model-list-panel>.pager,.train-history-panel>.pager{margin-top:auto;margin-right:-28px;margin-bottom:-26px;margin-left:-28px;padding:14px 28px}
 .model-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px;margin-top:16px}
-/* 退出「填满整屏」：.dash-main>*:last-child 会给最后一个子元素 flex:1（用于让
-   历史列表之类撑满窗口），模型网格正好是页面最后一个子元素，于是被拉到底部；
-   grid 默认 align-items:stretch，卡片就跟着一起拉长。这里显式按内容高度排列。 */
-.dash-main>.model-grid{flex:0 0 auto;align-content:start}
-.model-card{background:var(--card);border:1px solid var(--line-soft);border-radius:12px;padding:16px;transition:.15s;display:flex;flex-direction:column}
-.model-card:hover{border-color:var(--accent)}
-.model-card.active{border-color:var(--accent);background:linear-gradient(180deg,rgba(201,152,107,.08),transparent)}
+/* 模型卡片：外面套了一层 panel（底色 var(--card)）后，卡片若还是同色就完全看不出边界。
+   这里把卡片调亮一档（--card-2）+ 更清晰的描边 + 轻投影，让每张卡片从 panel 底上"浮"出来。 */
+.model-card{background:var(--card-2);border:1px solid var(--line);border-radius:12px;padding:16px;transition:.18s;display:flex;flex-direction:column;box-shadow:0 2px 8px rgba(0,0,0,.12)}
+.model-card:hover{border-color:var(--accent);background:var(--card-3);transform:translateY(-2px);box-shadow:0 6px 18px rgba(0,0,0,.22)}
+/* 当前使用中的模型：暖色描边 + 淡暖底，和"未加载"卡片拉开层次 */
+.model-card.active{border-color:var(--accent);background:linear-gradient(180deg,rgba(201,152,107,.14),var(--card-2));box-shadow:0 0 0 1px rgba(201,152,107,.25),0 4px 14px rgba(0,0,0,.18)}
 .model-card .mc-head{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:8px}
 .model-card .mc-name{font-size:15px;font-weight:700;color:#f2efe9}
 .model-card .mc-tag{font-size:10.5px;font-weight:600;padding:3px 9px;border-radius:4px;letter-spacing:.03em}
@@ -424,7 +445,12 @@ input[type=checkbox]:disabled{opacity:.45;cursor:not-allowed}
 /* 右卡：标题块固定在上，4 个设置项等分剩余高度 */
 .profile-grid>.panel:last-child>div:nth-child(n+2){flex:1}
 .big-avatar{font-size:34px;font-weight:800;color:var(--text);line-height:1}
-.profile-left .big-avatar{width:80px;height:80px;border-radius:18px;background:var(--accent);display:flex;align-items:center;justify-content:center;color:#fff;font-size:34px;font-weight:800;overflow:hidden}
+/* 个人中心大头像：改成圆形，和侧栏(.avatar)、顶栏(.topbar-avatar)口径一致。
+   注意：旧规则挂在 .profile-left .big-avatar 上，但真实 DOM 里头像在
+   .profile-grid > .panel 下、并没有 .profile-left 这个类，所以那条规则从不生效，
+   头像一直是方角、看着不协调。这里直接对准 #profile-avatar，确保圆角真正生效。
+   宽高沿用元素上的 inline 值(72px)，这里只管形状和配色。 */
+#profile-avatar.big-avatar{border-radius:50%;background:var(--accent);color:#fff;overflow:hidden}
 .profile-name{font-size:28px;font-weight:800;margin-top:18px}
 .profile-role{font-size:15px;color:var(--text-2)}
 .info-card{background:var(--card-2);border-radius:12px;padding:16px 20px;margin-top:16px}
@@ -443,14 +469,16 @@ input[type=checkbox]:disabled{opacity:.45;cursor:not-allowed}
 #ag-stop-btn:disabled:hover{background:#e0655a}
 #ag-reset-btn:disabled:hover,#ag-capture-btn:disabled:hover{background:transparent;border-color:var(--line);color:var(--text)}
 .modal-mask.show{display:flex}
-.modal{background:var(--card-2);border:1px solid var(--line);border-radius:16px;width:100%;max-width:620px;max-height:90vh;overflow:auto;position:relative;animation:modalIn .3s cubic-bezier(.22,.61,.36,1)}
+/* 弹窗用 flex 列布局：头部(标题+关闭叉)和底部按钮固定，只有 .modal-body 滚动。
+   否则整个弹窗一起滚，长表单一滚就把标题和右上角的 × 滚出可视区，用户关不掉。 */
+.modal{background:var(--card-2);border:1px solid var(--line);border-radius:16px;width:100%;max-width:620px;max-height:90vh;overflow:hidden;position:relative;display:flex;flex-direction:column;animation:modalIn .3s cubic-bezier(.22,.61,.36,1)}
 .modal.wide{max-width:900px}
-.modal-head{display:flex;justify-content:space-between;align-items:center;padding:22px 28px 0}
+.modal-head{display:flex;justify-content:space-between;align-items:center;padding:22px 28px 0;flex-shrink:0}
 .modal-head h3{font-size:20px;font-weight:700;color:#f2efe9}
 .modal-close{width:32px;height:32px;border-radius:8px;display:flex;align-items:center;justify-content:center;color:var(--text-2);font-size:20px;cursor:pointer}
 .modal-close:hover{background:rgba(255,255,255,.05);color:var(--text)}
-.modal-body{padding:20px 28px}
-.modal-foot{padding:16px 28px 24px;display:flex;justify-content:flex-end;gap:12px}
+.modal-body{padding:20px 28px;overflow-y:auto;flex:1;min-height:0}
+.modal-foot{padding:16px 28px 24px;display:flex;justify-content:flex-end;gap:12px;flex-shrink:0}
 .modal.small{max-width:420px}
 .confirm-icon{width:44px;height:44px;border-radius:50%;background:rgba(224,101,90,.12);color:var(--red);display:flex;align-items:center;justify-content:center;margin-bottom:14px}
 .confirm-msg{color:var(--text-2);font-size:14px;line-height:1.6;margin-top:6px}
@@ -461,7 +489,10 @@ input[type=checkbox]:disabled{opacity:.45;cursor:not-allowed}
 .switch.on .track::after{left:23px}
 
 /* toast */
-.toast{position:fixed;top:24px;left:50%;transform:translateX(-50%);background:#e8f5e9;color:#2e7d32;padding:10px 20px;border-radius:9px;font-size:14px;font-weight:600;display:flex;align-items:center;gap:8px;box-shadow:0 8px 24px rgba(0,0,0,.3);z-index:300;animation:toastIn .32s ease;max-width:min(720px,90vw)}
+.toast{position:fixed;top:24px;left:50%;transform:translateX(-50%);background:#e8f5e9;color:#2e7d32;padding:10px 20px;border-radius:9px;font-size:14px;font-weight:600;display:flex;align-items:center;gap:8px;box-shadow:0 8px 24px rgba(0,0,0,.3);z-index:300;animation:toastIn .32s ease;max-width:min(720px,90vw);transition:top .25s ease}
+/* 后端失联横幅出现时，toast 自动下移到横幅下方（横幅在 top:14px、高约 40px），
+   避免两者都在顶部居中而互相盖住。横幅是常驻的，toast 让位最合理。 */
+body.has-conn-banner .toast{top:68px}
 /* 三态：默认成功（绿），.err 失败（红），.warn 提醒（橙）。颜色同时作用于底色、文字与图标 */
 .toast.success{background:#e8f5e9;color:#2e7d32}
 .toast.err{background:#fdecea;color:#b3261e}
@@ -636,6 +667,10 @@ input[type=checkbox]:disabled{opacity:.45;cursor:not-allowed}
 .train-adv summary{display:inline-block;cursor:pointer;font-size:13.5px;color:var(--text-2);user-select:none}
 .train-adv summary:hover{color:var(--accent)}
 .train-running-banner{margin-top:18px;padding:13px 18px;border-radius:10px;background:rgba(74,168,216,.12);border:1px solid rgba(74,168,216,.4);color:#9fd0ea;font-size:13.5px}
+/* 历史训练任务卡片：panel 提供底色和边框，toolbar 收掉自身上边距，避免和 panel 内边距叠成双层留白 */
+.train-history-panel{margin-top:18px;display:flex;flex-direction:column}
+.train-history-panel .train-toolbar{margin:0 0 14px}
+.train-history-panel .train-job-list{flex:1;min-height:0}
 .train-toolbar{display:flex;justify-content:space-between;align-items:center;margin:22px 0 14px;gap:12px;flex-wrap:wrap}
 .train-job-list{display:flex;flex-direction:column;gap:12px}
 .train-empty{background:var(--card);border:1px dashed var(--line);border-radius:var(--radius);padding:46px;text-align:center;color:var(--text-3);font-size:14px}
@@ -1024,6 +1059,72 @@ input[type="range"]:disabled::-moz-range-thumb{background:#888;cursor:not-allowe
 .art-preview li{margin-bottom:4px}
 .art-preview .art-preview-empty{color:var(--text-3);font-size:13px}
 @media (max-width:900px){.art-split{grid-template-columns:1fr}.art-split textarea,.art-preview{min-height:150px}}
+
+/* ===== Markdown 正文排版：文章详情 #ad-body 与编辑预览 #aa-preview 共用 ===== */
+.md-body h1,.md-body h2,.md-body h3,.md-body h4{color:#f2efe9;font-weight:700;line-height:1.4;margin:20px 0 10px}
+.md-body h1{font-size:22px;border-bottom:1px solid var(--line-soft);padding-bottom:8px}
+.md-body h2{font-size:18px;border-bottom:1px solid var(--line-soft);padding-bottom:6px}
+.md-body h3{font-size:16px}
+.md-body h4{font-size:15px}
+.md-body>:first-child{margin-top:0}
+.md-body p{margin:0 0 12px;line-height:1.85}
+.md-body strong{color:#f2efe9;font-weight:700}
+.md-body em{color:#e8d5b5;font-style:italic}
+.md-body ul,.md-body ol{margin:0 0 14px;padding-left:22px}
+.md-body li{margin-bottom:6px;line-height:1.75}
+.md-body blockquote{margin:0 0 14px;padding:10px 16px;border-left:3px solid var(--accent);background:rgba(212,160,94,.08);border-radius:0 8px 8px 0;color:var(--text-2)}
+.md-body code{font-family:Consolas,Monaco,monospace;font-size:.9em;padding:2px 6px;border-radius:4px;background:rgba(255,255,255,.07);color:#e8c98a}
+.md-body pre{margin:0 0 14px;padding:14px 16px;border-radius:8px;background:#151920;border:1px solid var(--line-soft);overflow-x:auto}
+.md-body pre code{background:none;padding:0;color:#cfd6df;white-space:pre}
+.md-body table{border-collapse:collapse;width:100%;margin:0 0 16px;font-size:13px}
+.md-body th,.md-body td{border:1px solid var(--line);padding:8px 12px;text-align:left;line-height:1.6}
+.md-body th{background:rgba(255,255,255,.04);color:#f2efe9;font-weight:700}
+.md-body tr:hover td{background:rgba(255,255,255,.02)}
+.md-body hr{border:none;border-top:1px solid var(--line);margin:18px 0}
+
+/* ===== 知识文章：通栏列表（公告/知识库风格）=====
+   设计口径：靠「边框分隔 + 字重字号层级 + 图标点缀」建立质感，不堆渐变、不堆阴影。
+   卡片改成纵向 flex：统计条 → 列表 → 分页器，分页器贴底不悬空。 */
+/* 顶部留 20px 间距：和 page-panel / filter-bar 之间的口径一致，避免筛选栏和列表卡片贴在一起 */
+.article-panel{display:flex;flex-direction:column;padding:0;overflow:hidden;min-height:320px;margin-top:20px}
+.article-list-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 24px;border-bottom:1px solid var(--line-soft);background:var(--card-2)}
+.article-list-title{display:flex;align-items:center;gap:9px;font-size:14.5px;font-weight:700;color:#f2efe9}
+.article-list-title svg{color:var(--accent)}
+.article-list-count{font-size:12.5px;color:var(--text-3);font-variant-numeric:tabular-nums}
+.article-list-count b{color:var(--accent);font-size:14px;font-weight:700;margin:0 2px}
+.article-list-body{flex:1;min-height:0}
+.article-list{display:flex;flex-direction:column}
+.article-row{position:relative;display:flex;align-items:center;gap:16px;padding:18px 22px 18px 26px;border-bottom:1px solid var(--line-soft);cursor:pointer;transition:background .18s,box-shadow .18s}
+.article-row:last-child{border-bottom:none}
+.article-row:hover{background:rgba(255,255,255,.035);box-shadow:inset 0 0 0 1px rgba(201,152,107,.18)}
+.article-row:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+/* 左侧分类色条：hover 时点亮 */
+.article-row-bar{position:absolute;left:0;top:14px;bottom:14px;width:3px;border-radius:0 3px 3px 0;background:var(--line);transition:background .18s}
+.article-row:hover .article-row-bar{background:var(--accent)}
+/* 分类图标：独立色块托底，给纯文字列表一个视觉锚点 */
+.article-row-ico{display:flex;align-items:center;justify-content:center;width:42px;height:42px;flex-shrink:0;border-radius:11px;background:var(--accent-soft);color:var(--accent);border:1px solid rgba(201,152,107,.22);transition:background .18s,transform .18s}
+.article-row:hover .article-row-ico{background:rgba(201,152,107,.22);transform:translateY(-1px)}
+/* 标题 + 摘要占满中间：标题最重、摘要次之，形成清晰层级 */
+.article-row-main{flex:1;min-width:0}
+.article-row-title{font-size:16px;font-weight:700;color:#f2efe9;margin-bottom:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:.01em}
+.article-row:hover .article-row-title{color:var(--accent)}
+.article-row-summary{font-size:13px;color:var(--text-2);line-height:1.5;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* 右侧元信息：分类标签 + 作者 + 日期，纵向对齐成一组 */
+.article-row-meta{display:flex;flex-direction:column;align-items:flex-end;gap:5px;flex-shrink:0}
+.article-row-cat{font-size:11px;padding:2px 9px;border-radius:10px;background:rgba(212,160,94,.12);color:#d4a05e;border:1px solid rgba(212,160,94,.25)}
+.article-row-author,.article-row-date{font-size:12px;color:var(--text-3)}
+.article-row-date{font-variant-numeric:tabular-nums}
+.article-row-arrow{font-size:22px;color:var(--text-3);line-height:1;flex-shrink:0;transition:transform .18s,color .18s}
+.article-row:hover .article-row-arrow{color:var(--accent);transform:translateX(3px)}
+/* 分页器贴卡片底部：在 article-panel 纵向 flex 里自动沉底 */
+.article-pager{margin-top:auto}
+@media (max-width:760px){
+  .article-row{gap:10px;padding:14px 14px 14px 18px}
+  .article-row-ico{width:34px;height:34px}
+  .article-row-meta .article-row-author,.article-row-date{display:none}
+  .article-row-summary{font-size:12px}
+  .article-list-head{padding:14px 16px}
+}
 
 /* ===== 反馈字数统计（D-36）===== */
 .fb-count{margin-top:4px;text-align:right;font-size:12px;color:var(--text-3);font-variant-numeric:tabular-nums}

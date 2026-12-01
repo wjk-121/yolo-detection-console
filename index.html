@@ -1012,6 +1012,9 @@
             </select>
             <button class="btn btn-ghost btn-sm" id="sort-edit-btn" style="flex:none" onclick="indToggleSortRecordsEdit()" data-page-node-id="brReU6B6Ue4pbCAG9fTI2i">编辑</button>
             <button class="btn btn-ghost btn-sm" style="flex:none" onclick="indLoadSortRecords()" data-page-node-id="XcbjKowKBpCbimwUnMt3Kv">刷新</button>
+            <!-- 重置筛选：把类别下拉清回「全部类别」再重新拉记录，跟其他列表页口径一致。
+                 编辑模式下会临时隐藏，给「全选 / 删除」腾位置，避免按钮挤爆这一行。 -->
+            <button class="btn btn-ghost btn-sm" id="sort-reset-btn" style="flex:none" onclick="indResetSortFilter()">重置筛选</button>
             <button class="btn btn-ghost btn-sm" id="sort-select-all-btn" style="flex:none;display:none" onclick="indSelectAllRecords()" data-page-node-id="9BDlj7JkVwN80VnDkziTIw">全选</button>
             <button class="btn btn-ghost btn-sm" id="sort-del-batch-btn" onclick="indDeleteSortRecordsBatch()"
                     style="flex:none;display:none;color:#e0655a;border-color:rgba(224,101,90,.3)" data-page-node-id="GDG9RFdc84Fyi8waLjY6rm">删除</button>
@@ -1057,14 +1060,18 @@
         </div>
       </div>
 
+      <!-- 已加载模型卡片：把工具栏 + 模型网格一起包进 panel，跟其他列表页一样有底层卡片 -->
+      <div class="panel model-list-panel">
       <!-- 工具栏 -->
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:20px;gap:12px" data-page-node-id="21knYJ6isMz0NnBR7evK7j">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:0;gap:12px" data-page-node-id="21knYJ6isMz0NnBR7evK7j">
         <h3 style="font-size:17px;font-weight:700;margin:0" data-page-node-id="oXouaqaVYk2xdLss1EHgqI">已加载模型（<span id="model-count" data-page-node-id="8IGnqGnJaSGPrbQX3zukhP">5</span>）</h3>
         <div style="display:flex;gap:10px;align-items:center" data-page-node-id="boR7ecGFMBayZcxUxvspn8">
           <div style="position:relative" data-page-node-id="2RGbpU4EXVH2mSYiphyKQR">
             <svg style="position:absolute;left:10px;top:50%;transform:translateY(-50%);width:15px;height:15px;opacity:.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" data-page-node-id="RExoxXGHVok8kutA0do7Yq"><circle cx="11" cy="11" r="7" data-page-node-id="vEtn2ZmIndEcRvReuNsT1j"/><path d="M21 21l-4.3-4.3" data-page-node-id="7s2W1m6NGi3RcN3r7lhxjg"/></svg>
-            <input type="text" id="model-search" placeholder="按模型名/标签查找..." oninput="renderModels()" style="width:240px;padding:8px 10px 8px 32px;border-radius:8px;border:1px solid #3a4552;background:#1b1f26;color:#e8e4dc;font-size:13.5px" data-page-node-id="MO1TA1VkctL3Yc8Wvk9fDk">
+            <input type="text" id="model-search" placeholder="按模型名/标签查找..." oninput="state.modelPage=1;renderModels()" style="width:240px;padding:8px 10px 8px 32px;border-radius:8px;border:1px solid #3a4552;background:#1b1f26;color:#e8e4dc;font-size:13.5px" data-page-node-id="MO1TA1VkctL3Yc8Wvk9fDk">
           </div>
+          <!-- 常驻重置按钮：清空搜索并回到第 1 页；编辑模式下隐藏给「全选/删除所选」腾位置 -->
+          <button class="btn btn-ghost btn-sm" id="btn-reset-model-filter" onclick="resetModelFilter()">重置筛选</button>
           <button class="btn btn-ghost btn-sm" id="btn-edit-models" onclick="toggleModelsEdit()" data-page-node-id="SkitAX5xJCxvbvXZZzIEof">编辑</button>
           <button class="btn btn-ghost btn-sm" id="btn-batch-del-models" style="display:none;color:#e57373;border-color:#5a3a3a" onclick="deleteSelectedModels()" data-page-node-id="Ruf1HZxggwdCIDaxUo9s1C">删除所选</button>
           <button class="btn btn-ghost btn-sm" id="btn-checkall-models" style="display:none" onclick="toggleModelsCheckAll()" data-page-node-id="Hk2snfm97xzmWAKp1emqu9">全选</button>
@@ -1076,6 +1083,9 @@
 
       <!-- 模型卡片列表 -->
       <div class="model-grid" id="model-grid" data-page-node-id="KvC4i9hsrliHbCukaNKxCt"></div>
+      <!-- 统一分页器：模型较多时分页展示，0 个也显示「第 1/1 页 · 共 0 个」 -->
+      <div class="pager" id="model-pager"></div>
+      </div><!-- /.model-list-panel -->
     </div>
   </div>
 </section>
@@ -1168,14 +1178,17 @@
 
       <div id="train-running-banner" class="train-running-banner" style="display:none" data-page-node-id="01HItqIPgWb9ORo4lzvmiy"></div>
 
+      <!-- 历史任务卡片：把标题/工具栏 + 任务列表一起包进 panel，
+           跟其他列表页一样有底层卡片，空态不再直接浮在页面背景上。 -->
+      <div class="panel train-history-panel">
       <div class="train-toolbar" data-page-node-id="FZK5A8qr678uuqbmDPtWKA">
         <h3 style="font-size:17px;font-weight:700;margin:0" data-page-node-id="h73wv7IIB1UdAFt0CPd15n">历史训练任务（<span id="train-job-count" data-page-node-id="wCTRgo2tUsDTqqmdUDat9E">0</span>）</h3>
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap" data-page-node-id="4H9rBKkfqBhNZ7ngLnpj7p">
           <div style="position:relative" data-page-node-id="izI5v9M9akivQPnOSFf4o1">
             <svg style="position:absolute;left:10px;top:50%;transform:translateY(-50%);width:15px;height:15px;opacity:.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" data-page-node-id="kk1qWBaef2qQLzApUuhqgA"><circle cx="11" cy="11" r="7" data-page-node-id="CHLVktHX4MvhiT7LO20Ss4"/><path d="M21 21l-4.3-4.3" data-page-node-id="q4F3LWlemjkO8mA9B09us0"/></svg>
-            <input type="text" id="train-search" placeholder="按任务名查找..." oninput="renderTrainJobs()" style="width:200px;padding:8px 10px 8px 32px;border-radius:8px;border:1px solid var(--line-soft);background:var(--card);color:var(--text-1);font-size:13.5px" data-page-node-id="8HYMVzQY9YJbCgH3zrtGHy">
+            <input type="text" id="train-search" placeholder="按任务名查找..." oninput="trainJobPage=1;renderTrainJobs()" style="width:200px;padding:8px 10px 8px 32px;border-radius:8px;border:1px solid var(--line-soft);background:var(--card);color:var(--text-1);font-size:13.5px" data-page-node-id="8HYMVzQY9YJbCgH3zrtGHy">
           </div>
-          <select id="train-status-filter" onchange="renderTrainJobs()" style="padding:8px 10px;border-radius:8px;border:1px solid var(--line-soft);background:var(--card);color:var(--text-1);font-size:13.5px" data-page-node-id="cpEmBjCV7fbT4f6lKxhfOR">
+          <select id="train-status-filter" onchange="trainJobPage=1;renderTrainJobs()" style="padding:8px 10px;border-radius:8px;border:1px solid var(--line-soft);background:var(--card);color:var(--text-1);font-size:13.5px" data-page-node-id="cpEmBjCV7fbT4f6lKxhfOR">
             <option value="" data-page-node-id="I3ShcDT1cseWoan5UHF7pC">全部状态</option>
             <option value="running" data-page-node-id="BmMM3DQIUqnf5iudFZfVae">训练中</option>
             <option value="done" data-page-node-id="MDDC0L1hqkGLf7jIgCSdQE">已完成</option>
@@ -1183,6 +1196,7 @@
             <option value="failed" data-page-node-id="8Td5gp3aUhLXhzemhgVPOV">失败</option>
             <option value="interrupted" data-page-node-id="PsMKxhpFnRfnCCblbDkwqd">已中断</option>
           </select>
+          <button class="btn btn-ghost btn-sm" onclick="resetTrainJobFilter()">重置筛选</button>
           <button class="btn btn-ghost btn-sm" id="btn-edit-train" onclick="toggleTrainEdit()" data-page-node-id="QTyEfNx0TRBP0709H4IU0V">编辑</button>
           <button class="btn btn-ghost btn-sm" id="btn-checkall-train" style="display:none" onclick="toggleTrainCheckAll()" data-page-node-id="GtpEaGQjCNt6jHQKKpx0U9">全选</button>
           <button class="btn btn-ghost btn-sm" id="btn-batchdel-train" style="display:none;color:#e57373;border-color:#5a3a3a" onclick="deleteSelectedTrainJobs()" data-page-node-id="o4CIAEw142UuQwEnoZeWm8">删除所选</button>
@@ -1190,6 +1204,9 @@
       </div>
 
       <div id="train-job-list" class="train-job-list" data-page-node-id="LjsmAJAbtrOupnxQUmHAEE"></div>
+      <!-- 统一分页器：训练任务较多时分页展示，0 个也显示「第 1/1 页 · 共 0 个」 -->
+      <div class="pager" id="train-job-pager"></div>
+      </div><!-- /.train-history-panel -->
     </div>
   </div>
 </section>
@@ -1307,7 +1324,7 @@
           <button class="btn btn-sm btn-danger" id="btn-batch-del" style="display:none" onclick="deleteSelected()" data-page-node-id="4W9bhr2lt66zhf0HFMzjY3">删除所选</button>
           <span class="filter-actions-spacer"></span>
           <button class="btn btn-ghost btn-sm" id="btn-cleanup-orphans" style="display:none" onclick="cleanupOrphanFiles()" title="清理磁盘上不被任何记录引用的图片/视频" data-page-node-id="ZOEk6q5dTGdA1ck3OpgvE1">清理孤儿文件</button>
-          <button class="btn btn-ghost btn-sm" onclick="resetHistoryFilter()" data-page-node-id="nN6H1WZwVhJ1q6X0h1s5Re">重置</button>
+          <button class="btn btn-ghost btn-sm" onclick="resetHistoryFilter()" data-page-node-id="nN6H1WZwVhJ1q6X0h1s5Re">重置筛选</button>
         </div>
       </div>
       <div class="tbl-wrap" data-page-node-id="TyU18PEUSPGu1aLnEG7GHW">
@@ -1339,6 +1356,8 @@
         <h2 data-page-node-id="DF4nOPbWzhLEn11K0VlzsX">知识文章</h2>
         <p class="desc" data-page-node-id="mOecOUff6CeMSN1gqe8lDY">这里集中展示平台使用说明、业务规范和培训资料相关的文章，支持普通用户浏览与管理员管理。</p>
       </div>
+      <!-- 筛选栏：搜索 + 分类下拉配套成组，右侧放重置，和文章管理页口径一致。
+           之前只有一个孤零零的搜索框，既不专业也用不上分类。 -->
       <div class="filter-bar" data-page-node-id="s7pddi11XBn4RbSAQJlU6W">
         <div class="filter-item" data-page-node-id="RbYlsTk8Q4bfPqVWaFHQmE"><label data-page-node-id="1DxKJ5N58KAPkbM3eqvzQQ">搜索</label>
           <div style="position:relative" data-page-node-id="X2nrxkKCU9W2FupUPllflh">
@@ -1346,8 +1365,23 @@
             <input type="text" id="pub-article-search" placeholder="按标题实时查找..." oninput="renderPubArticles()" style="width:260px;padding:8px 10px 8px 32px;border-radius:8px;border:1px solid #3a4552;background:#1b1f26;color:#e8e4dc;font-size:13.5px" data-page-node-id="QDJbO0HCmm44VEfUDSYedU">
           </div>
         </div>
+        <div class="filter-item"><label for="pub-article-cat">分类</label>
+          <select id="pub-article-cat" onchange="renderPubArticles()">
+            <option value="all">全部分类</option>
+            <option value="综合">综合</option>
+            <option value="操作规范">操作规范</option>
+            <option value="现场规范">现场规范</option>
+            <option value="隐患整改">隐患整改</option>
+            <option value="应急处理">应急处理</option>
+          </select>
+        </div>
+        <div class="filter-actions">
+          <button class="btn btn-ghost btn-sm" onclick="resetPubArticleFilter()">重置筛选</button>
+        </div>
       </div>
-      <div class="panel" style="margin-top:20px" id="pub-article-list" data-page-node-id="bsoyWHkl5JGWqCDfCbfRgQ">
+      <!-- 列表卡片：顶部统计条说明筛选结果数量，中部文章列表，底部统一分页器。
+           panel 用纵向 flex，让分页器贴底不悬空。 -->
+      <div class="panel article-panel" id="pub-article-list" data-page-node-id="bsoyWHkl5JGWqCDfCbfRgQ">
         <div class="empty-state" data-page-node-id="fkG8XgLh3U75xmDGETkGCX">
           <svg class="es-ico" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" data-page-node-id="DODmU3p4UNNi3cxB66qQMA"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5"/></svg>
           <p class="es-txt" data-page-node-id="BNWY4fLBOK7JoBb38tFiDG">暂无文章内容</p>
@@ -1379,7 +1413,7 @@
           <select id="user-role-filter" onchange="renderUsers()" data-page-node-id="rakqhmt5i7jr0GgkWAGRDk"><option value="all" data-page-node-id="PYCVhbmaKiFsBtaWpKhxNJ">全部角色</option><option value="admin" data-page-node-id="vE7UFxZ6OPycHXvsvGFbVq">管理员</option><option value="user" data-page-node-id="LSC7SF3Z5qqEqhgNFgYY5h">普通用户</option></select>
         </div>
         <div class="filter-actions" data-page-node-id="a9WUeuNiqdSrUlG1KU6cPT">
-          <button class="btn btn-ghost btn-sm" onclick="resetUserFilter()" data-page-node-id="pGwfSsorciAwNouRPpcSIQ">重置</button>
+          <button class="btn btn-ghost btn-sm" onclick="resetUserFilter()" data-page-node-id="pGwfSsorciAwNouRPpcSIQ">重置筛选</button>
           <button class="btn btn-ghost btn-sm" id="btn-edit-users" onclick="toggleUsersEdit()" data-page-node-id="hoKlaXzDf1MPgDBSHZUy73">编辑</button>
           <button class="btn btn-ghost btn-sm" id="btn-batch-del-users" style="display:none;color:#e57373;border-color:#5a3a3a" onclick="deleteSelectedUsers()" data-page-node-id="jAKdSvXNaVQjI6JTd1W6Vd">删除所选</button>
           <button class="btn btn-orange btn-sm" onclick="openUserModal()" data-page-node-id="5uVWZzcU8ZXSeU1bHEcbu2">新增用户</button>
@@ -1395,7 +1429,7 @@
           <tbody id="users-tbody" data-page-node-id="yzHcm5xFgqnABmCY8Y70rC">
           </tbody>
         </table>
-        <div class="pager" data-page-node-id="VBKiHqGMSclrSiOjaIbByb">共 <span id="user-count" data-page-node-id="oLOFUMtTn98E1v29n6P4tL">0</span> 条</div>
+        <div class="pager" id="user-pager" data-page-node-id="VBKiHqGMSclrSiOjaIbByb"><span id="user-count" data-page-node-id="oLOFUMtTn98E1v29n6P4tL">0</span></div>
       </div>
     </div>
   </div>
@@ -1423,7 +1457,7 @@
           <select id="article-status-filter" onchange="renderArticles()" data-page-node-id="JeukEdDYeQacVFutMAXQ55"><option value="all" data-page-node-id="a5JPMGUftSnWyIoq9wAZIw">全部状态</option><option value="published" data-page-node-id="NjFlGDKeoRDjS6vpikhUCL">已发布</option><option value="draft" data-page-node-id="zXNc4F7BbHasCUHBqt0rCX">草稿</option><option value="offline">已下线</option></select>
         </div>
         <div class="filter-actions" data-page-node-id="WIO0E4pHd2XDDWQiwGIuUW">
-          <button class="btn btn-ghost btn-sm" onclick="resetArticleFilter()" data-page-node-id="Xn6Mvcs5CpGflXMihp22SF">重置</button>
+          <button class="btn btn-ghost btn-sm" onclick="resetArticleFilter()" data-page-node-id="Xn6Mvcs5CpGflXMihp22SF">重置筛选</button>
           <button class="btn btn-ghost btn-sm" id="btn-edit-articles" onclick="toggleArticlesEdit()" data-page-node-id="pDvO8jFCmzpud9MORfBP5x">编辑</button>
           <button class="btn btn-ghost btn-sm" id="btn-batch-del-articles" style="display:none;color:#e57373;border-color:#5a3a3a" onclick="deleteSelectedArticles()" data-page-node-id="3hPoqgBQ5HX7SThC9VpQt7">删除所选</button>
           <button class="btn btn-orange btn-sm" onclick="openArticleModal()" data-page-node-id="QpeDvxx6sP3BjzX7Spkq4L">新增文章</button>
@@ -1440,7 +1474,7 @@
             <tr data-page-node-id="maqzLUfQIj6JqW6LgJuzro"><td colspan="5" style="text-align:center;color:var(--text-3);padding:40px 0" data-page-node-id="iUlOYaEWoQJWjjUQBSb0ys">暂无数据</td></tr>
           </tbody>
         </table>
-        <div class="pager" data-page-node-id="vCpnomWelhcowcRTdy3JDF">共 <span id="article-count" data-page-node-id="BvvCeS6v8sYjNCmIEbeEFm">0</span> 条</div>
+        <div class="pager" id="article-pager" data-page-node-id="vCpnomWelhcowcRTdy3JDF"><span id="article-count" data-page-node-id="BvvCeS6v8sYjNCmIEbeEFm">0</span></div>
       </div>
     </div>
   </div>
@@ -1581,6 +1615,8 @@
               <option value="feature" data-page-node-id="DIbAEoYaVbLCXzEEIuFSUj">功能建议</option>
               <option value="other" data-page-node-id="w5i5uTqZF0ZVHv3WjGLtx0">其他</option>
             </select>
+            <!-- 常驻重置按钮：跟管理端口径一致，重置搜索+类型并弹提示 -->
+            <button class="btn btn-ghost btn-sm" onclick="resetMyFbFilter()">重置筛选</button>
           </div>
           <div id="my-feedback-list" data-page-node-id="tLbYLIebY49icipcey0jc4"></div>
         </div>
@@ -1607,15 +1643,21 @@
               <option value="resolved" data-page-node-id="NxwxhL642tV0pay5PoIEl6">已解决</option>
               <option value="closed" data-page-node-id="EBkvj2PULVHvQeShNiYDIa">已关闭</option>
             </select>
+            <!-- 常驻重置按钮：跟其他列表页口径一致，不用非得等空态里那个兜底按钮 -->
+            <button class="btn btn-ghost btn-sm" onclick="resetAdminFbFilter()">重置筛选</button>
           </div>
         </div>
-        <table class="data" data-page-node-id="4QUlAga6ySrCHUofKV3F61">
-          <thead data-page-node-id="k7OuZ4EfE31uXyoJ2QRsDR"><tr data-page-node-id="873MVxiExFyNDhwyx1n3H6">
-            <th data-page-node-id="0vQsCQkAvAHFujOOPiVEJr">提交者</th><th class="hide-mobile" data-page-node-id="k3YBbpZ0CAUyZYVTA3BCZq">用户ID</th><th class="hide-mobile" data-page-node-id="kEPnz5ZtIyBeGEQCe4HQpl">手机号</th><th class="hide-mobile" data-page-node-id="5aqbvNDnw1jALlssdbFRd2">类型</th><th data-page-node-id="ncwtydeV4XcUo1MGEYIw8J">标题</th><th data-page-node-id="x23PwftGUpE3kvWjJIZXVm">状态</th><th class="hide-mobile" data-page-node-id="5HQKeooNzHz9DExjUoi97y">提交时间</th><th data-page-node-id="cqhcO05IP5SlyK2CpQoyXQ">操作</th>
-          </tr></thead>
-          <tbody id="admin-feedback-tbody" data-page-node-id="DSqrFwC6cufcN48wNryLqG"></tbody>
-        </table>
-        <div class="pager" id="fb-pager" data-page-node-id="OMev6gdyXm1Ixra7kMaoSg"></div>
+        <!-- 列表卡片：包住表格 + 分页器，跟检测历史 / 用户管理等页一样有底层卡片，
+             空态和分页器都在卡片内，不再直接浮在页面背景上。 -->
+        <div class="tbl-wrap">
+          <table class="data" data-page-node-id="4QUlAga6ySrCHUofKV3F61">
+            <thead data-page-node-id="k7OuZ4EfE31uXyoJ2QRsDR"><tr data-page-node-id="873MVxiExFyNDhwyx1n3H6">
+              <th data-page-node-id="0vQsCQkAvAHFujOOPiVEJr">提交者</th><th class="hide-mobile" data-page-node-id="k3YBbpZ0CAUyZYVTA3BCZq">用户ID</th><th class="hide-mobile" data-page-node-id="kEPnz5ZtIyBeGEQCe4HQpl">手机号</th><th class="hide-mobile" data-page-node-id="5aqbvNDnw1jALlssdbFRd2">类型</th><th data-page-node-id="ncwtydeV4XcUo1MGEYIw8J">标题</th><th data-page-node-id="x23PwftGUpE3kvWjJIZXVm">状态</th><th class="hide-mobile" data-page-node-id="5HQKeooNzHz9DExjUoi97y">提交时间</th><th data-page-node-id="cqhcO05IP5SlyK2CpQoyXQ">操作</th>
+            </tr></thead>
+            <tbody id="admin-feedback-tbody" data-page-node-id="DSqrFwC6cufcN48wNryLqG"></tbody>
+          </table>
+          <div class="pager" id="fb-pager" data-page-node-id="OMev6gdyXm1Ixra7kMaoSg"></div>
+        </div>
       </div>
     </div>
   </div>
@@ -1853,14 +1895,16 @@
         </select>
       </div>
       <div class="field" data-page-node-id="IBFudT8aA49kNRT8lbl6AX"><label data-page-node-id="ja1S5v0c3B9SUKdLEM8kzv">状态</label>
-        <select id="aa-status" data-page-node-id="jMtoUBlun0CGLmjhxJ7Mo3"><option value="published" data-page-node-id="C70jkv82oBJ9awvpNXeO4N">发布（前台可见）</option><option value="draft" data-page-node-id="4SZsqp7AJONxdTghkRY6ub">草稿（仅后台可见）</option></select>
+        <!-- 三个选项必须和列表页状态口径完全一致：published 已发布 / draft 草稿 / offline 已下线。
+             之前漏了 offline，导致「下线后再点编辑」下拉框找不到匹配值而变空白（用户反馈的 bug）。 -->
+        <select id="aa-status" data-page-node-id="jMtoUBlun0CGLmjhxJ7Mo3"><option value="published" data-page-node-id="C70jkv82oBJ9awvpNXeO4N">发布（前台可见）</option><option value="draft" data-page-node-id="4SZsqp7AJONxdTghkRY6ub">草稿（仅后台可见）</option><option value="offline" data-page-node-id="AaStatusOffline01">已下线（前台不可见）</option></select>
       </div>
       <!-- 正文改成「编辑 / 预览」左右分栏（D-28）：原来只有一个 textarea，
            写完看不到分段效果，只能存完再回前台读一遍 -->
       <div class="field" data-page-node-id="n5zzHGMsjHeMsAPuCxW8wJ"><label data-page-node-id="ycFLTUvxPkG8Ehv3iqOp7D">正文 <span class="art-mode-hint" data-page-node-id="ArtHint01">空行分段，行首「- 」为列表项，「## 」为小标题</span></label>
         <div class="art-split" data-page-node-id="ArtSplit01">
           <textarea id="aa-content" rows="10" placeholder="文章正文..." oninput="renderArticlePreview()" data-page-node-id="ArtEdit01"></textarea>
-          <div class="art-preview" id="aa-preview" data-page-node-id="ArtPreview01"><p class="art-preview-empty" data-page-node-id="ArtPreview02">在左侧输入正文，这里实时预览</p></div>
+          <div class="art-preview md-body" id="aa-preview" data-page-node-id="ArtPreview01"><p class="art-preview-empty" data-page-node-id="ArtPreview02">在左侧输入正文，这里实时预览</p></div>
         </div>
       </div>
     </div>
@@ -1880,7 +1924,7 @@
     </div>
     <div class="modal-body" data-page-node-id="ydAdCHpPav4dWZ5aMS9lSl">
       <div id="ad-meta" style="color:var(--text-3);font-size:13px;margin-bottom:16px" data-page-node-id="bZvnBZMQgLCGhHPAoOGuu6"></div>
-      <div id="ad-body" style="line-height:1.8;font-size:14.5px;color:var(--text);white-space:pre-wrap" data-page-node-id="NVATk1ou7WeGEGgk3u49Xv"></div>
+      <div id="ad-body" class="md-body" style="line-height:1.8;font-size:14.5px;color:var(--text)" data-page-node-id="NVATk1ou7WeGEGgk3u49Xv"></div>
     </div>
   </div>
 </div>

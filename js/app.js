@@ -1311,6 +1311,9 @@ function _hbBanner(show){
     document.body.appendChild(b);
   }
   b.classList.toggle('show', !!show);
+  // 同步一个 body 标记：横幅显示时让 toast 下移到横幅下方，避免两者都在顶部居中互相盖住。
+  // 横幅是 z-index 9500 的常驻提醒，toast 只有 300，不挪开会被整条遮住看不见。
+  document.body.classList.toggle('has-conn-banner', !!show);
   if(show){
     var tx = document.getElementById('conn-banner-txt');
     if(tx) tx.textContent = '与后端失去连接，正在自动重试…（请确认后端程序是否还在运行）';
@@ -3567,6 +3570,22 @@ function stopStream(silent){
 }
 
 // ===== 模型管理 =====
+// 前端分页参数：模型是一次性拉全量的，这里在前端切片即可，不必动后端接口。
+state.modelPage = 1;
+var MODEL_PAGE_SIZE = 8;
+function modelGoPage(p){
+  state.modelPage = Math.max(1, p || 1);
+  renderModels();
+}
+// 模型页「重置筛选」：清空搜索框 + 回到第 1 页 + 重新渲染 + 弹提示。
+// 工具栏的常驻按钮和空态里的兜底按钮都调这一个函数，口径跟其他列表页一致。
+function resetModelFilter(){
+  var i = document.getElementById('model-search');
+  if(i) i.value = '';
+  state.modelPage = 1;
+  renderModels();
+  toast('筛选已重置');
+}
 function loadModels(){
   api('/api/models').then(function(res){
     if(!res.data.ok){ toast(res.data.msg||'加载模型失败', 'error'); return; }
@@ -3575,19 +3594,20 @@ function loadModels(){
   });
 }
 function refreshModelsMeta(){
-  // 只用模型区的局部遮罩（P-7）：刷新元信息可能要等好几秒，
-  // 全屏遮罩会把整个控制台锁住，用户连切页面都不行；这里只盖住模型网格。
-  var host = document.getElementById('model-grid');
-  sectionLoading(host, true);
+  // 恢复全屏遮罩：刷新元信息要逐个加载模型读权重，可能等好几秒，
+  // 用全屏遮罩明确告诉用户"整个操作进行中，先别乱点"。
+  // 关键点：不传超时秒数——遮罩只在请求真正返回（then/catch）时才关，
+  // 不会再出现"固定几秒一到就自己消失、其实后端还没刷完"的情况。
+  showLoading('正在刷新模型元信息，请稍候...');
   api('/api/models/refresh-meta', {method:'POST'})
     .then(function(res){
-      sectionLoading(host, false);
+      hideLoading();   // 请求回来了才关遮罩，跟着实际进度走
       if(!res.data.ok){ toast(res.data.msg||'刷新失败', 'error'); return; }
       var f = (res.data.failed||[]);
       toast('已更新 '+res.data.updated+' 个模型元信息'+(f.length?('，失败 '+f.length+' 个'):''), f.length ? 'warning' : 'success');
       loadModels();
     })
-    .catch(function(e){ sectionLoading(host, false); toast('刷新请求失败：'+humanError(e), 'error'); });
+    .catch(function(e){ hideLoading(); toast('刷新请求失败：'+humanError(e), 'error'); });
 }
 function renderModels(){
   var MODELS = state.models;
@@ -3601,19 +3621,24 @@ function renderModels(){
       return hay.indexOf(kw) >= 0;
     });
   }
+  // 前端切片分页：筛选变化后当前页可能越界，先拉回最后一页，避免停在空白页。
+  var pages = Math.max(1, Math.ceil(MODELS.length / MODEL_PAGE_SIZE));
+  if(state.modelPage > pages) state.modelPage = pages;
+  var page = state.modelPage;
+  var pageModels = MODELS.slice((page-1)*MODEL_PAGE_SIZE, page*MODEL_PAGE_SIZE);
   grid.innerHTML='';
   if(!MODELS.length){
-    // 统一空态（34px 小图标）。搜不到给「清空搜索」按钮；
+    // 统一空态（34px 小图标）。搜不到给「重置筛选」按钮（跟其他页口径一致）；
     // 发布包只预装 yolo26n.pt，客户删光权重时明确引导上传，而不是一片空白。
     var emptyWrap = document.createElement('div');
     emptyWrap.style.cssText = 'grid-column:1/-1';
     emptyWrap.appendChild(emptyState(kw ? 'search' : 'box',
       kw ? ('没有匹配「'+kw+'」的模型，换个关键字试试') : 'models_lib 里还没有模型，请上传 .pt 权重后点击「刷新」',
-      kw ? '清空搜索' : null,
-      kw ? function(){ var i=document.getElementById('model-search'); if(i) i.value=''; renderModels(); } : null));
+      kw ? '重置筛选' : null,
+      kw ? resetModelFilter : null));
     grid.appendChild(emptyWrap);
   }
-  MODELS.forEach(function(m){
+  pageModels.forEach(function(m){
     var card=document.createElement('div');
     card.className='model-card'+(m.status==='current'?' active':'');
     var tagHtml;
@@ -3660,6 +3685,8 @@ function renderModels(){
     document.getElementById('cur-params').textContent = cur.params || '—';
     document.getElementById('cur-size').textContent=cur.size;
   }
+  // 分页器：0 个模型也显示「第 1/1 页 · 共 0 个」，贴卡片底部。
+  paintPager(document.getElementById('model-pager'), page, pages, MODELS.length, 'modelGoPage', '个');
 }
 function useModel(id){
   var m=state.models.find(function(x){return x.id===id});
@@ -3669,7 +3696,10 @@ function useModel(id){
     api('/api/models/switch', {method:'POST', body: JSON.stringify({file_name:m.file_name})})
       .then(function(res){
         hideLoading();
-        if(res.data.ok){ toast('已切换到 '+m.name); loadModels(); loadCurrentModelBar(); }
+        // 切换成功后回到第 1 页：模型列表是前端分页的（每页 8 个），
+        // 如果刚才停在后面几页，切换完高亮的"当前模型"可能不在这一页，
+        // 用户会以为没切换成功。回到第 1 页最直观，也能立刻看到新模型生效。
+        if(res.data.ok){ toast('已切换到 '+m.name); state.modelPage = 1; loadModels(); loadCurrentModelBar(); }
         else toast(res.data.msg||'切换失败', 'error');
       }).catch(function(){ hideLoading(); toast('切换失败', 'error'); });
   });
@@ -3842,16 +3872,9 @@ function historyGoPage(p){
   loadHistory();
 }
 function renderHistoryPager(){
-  var pager = document.getElementById('history-pager');
-  if(!pager) return;
   var total = state.historyTotal || 0, page = state.historyPage || 1, limit = state.historyLimit || 20;
   var pages = Math.max(1, Math.ceil(total / limit));
-  if(total === 0){ pager.innerHTML = ''; pager.style.display = 'none'; return; }
-  pager.style.display = '';
-  pager.innerHTML =
-    '<button class="pg-btn"'+(page<=1?' disabled':'')+' onclick="historyGoPage('+(page-1)+')">上一页</button>'+
-    '<span class="pg-info">第 '+page+' / '+pages+' 页 · 共 '+total+' 条</span>'+
-    '<button class="pg-btn"'+(page>=pages?' disabled':'')+' onclick="historyGoPage('+(page+1)+')">下一页</button>';
+  paintPager(document.getElementById('history-pager'), page, pages, total, 'historyGoPage');
 }
 
 // 单条删除后同步计数与分页（D-03）：
@@ -7403,7 +7426,13 @@ function indLoadSortRecords(append){
     if(!box) return;
     if(!res.ok || !res.records || !res.records.length){
       _ind._recTotal = 0;
-      box.innerHTML = '<div style="color:var(--text-3);font-size:12px">暂无记录</div>';
+      // 统一空态：选了类别筛不出来 → 给「重置筛选」按钮；没选类别就是真没记录 → 给引导文案。
+      // 注意直接挂到真实节点 box 上，别用 innerHTML 字符串中转（会把重置按钮的点击事件丢掉）。
+      var clsNow = document.getElementById('sort-class-filter').value;
+      mountEmptyState(box, clsNow ? 'search' : 'doc',
+        clsNow ? '该类别暂无分拣记录，换个类别或点「重置」试试' : '暂无分拣记录',
+        clsNow ? '重置筛选' : null,
+        clsNow ? indResetSortFilter : null);
       indRenderSortRecordsPager();
       return;
     }
@@ -7487,17 +7516,11 @@ function indLoadSortRecords(append){
 
 // ===== 分拣记录翻页（与检测历史 / 反馈管理一致的分页控件）=====
 function indRenderSortRecordsPager(){
-  var pager = document.getElementById('sort-records-pager');
-  if(!pager) return;
   var total = _ind._recTotal || 0;
   var page = _ind._recPage || 1;
   var limit = _REC_PAGE_SIZE;
   var pages = Math.max(1, Math.ceil(total / limit));
-  if(total === 0){ pager.innerHTML = '共 0 条'; return; }
-  pager.innerHTML =
-    '<button class="pg-btn"'+(page<=1?' disabled':'')+' onclick="indGoSortRecordsPage('+(page-1)+')">上一页</button>'+
-    '<span class="pg-info">第 '+page+' / '+pages+' 页 · 共 '+total+' 条</span>'+
-    '<button class="pg-btn"'+(page>=pages?' disabled':'')+' onclick="indGoSortRecordsPage('+(page+1)+')">下一页</button>';
+  paintPager(document.getElementById('sort-records-pager'), page, pages, total, 'indGoSortRecordsPage');
 }
 
 function indGoSortRecordsPage(p){
@@ -7561,14 +7584,26 @@ function indUpdateSortDelBtn(){
   btn.textContent = n > 0 ? ('删除(' + n + ')') : '删除';   // 短文案，避免按钮挤爆筛选行
 }
 
+// 分拣记录「重置筛选」：类别下拉回到「全部类别」，再重新拉第一页。
+// 跟其他列表页的重置按钮口径一致——重置完弹个 toast 告诉用户点生效了。
+function indResetSortFilter(){
+  var sel = document.getElementById('sort-class-filter');
+  if(sel) sel.value = '';
+  _ind._recPage = 1;
+  indLoadSortRecords();
+  toast('筛选已重置');
+}
+
 function indToggleSortRecordsEdit(){
   _ind.sortEditing = !_ind.sortEditing;
   var eb = document.getElementById('sort-edit-btn');
   var db = document.getElementById('sort-del-batch-btn');
   var sa = document.getElementById('sort-select-all-btn');
+  var rb = document.getElementById('sort-reset-btn');   // 编辑模式隐藏重置，给全选/删除腾位置
   if(eb) eb.textContent = _ind.sortEditing ? '完成' : '编辑';
   if(db) db.style.display = _ind.sortEditing ? 'inline-block' : 'none';
   if(sa) sa.style.display = _ind.sortEditing ? 'inline-block' : 'none';
+  if(rb) rb.style.display = _ind.sortEditing ? 'none' : 'inline-block';
   if(!_ind.sortEditing) _ind._recChecked = {};
   indLoadSortRecords();
 }
@@ -8188,6 +8223,30 @@ function mountEmptyState(host, iconName, text, actionText, actionFn){
   host.appendChild(emptyState(iconName, text, actionText, actionFn));
 }
 
+// ===== 统一分页器（所有列表页共用一个口径）=====
+// 标杆 = 检测历史页：上一页 / 第 X / Y 页 · 共 N 条 / 下一页。
+// 三处以前各写各的：0 条时有的整条隐藏、有的只写「共 0 条」、有的写死静态文字，
+// 现在全部走这个函数 —— 0 条也照样显示「第 1 / 1 页 · 共 0 条」，两个按钮都禁用。
+// goFn 是翻页函数名字符串（如 'historyGoPage'），翻页时由它去改 state 并重新加载。
+// unit 是数量单位，默认「条」；模型/训练任务卡类列表传「个」读起来更自然。
+function paintPager(el, page, pages, total, goFn, unit){
+  if(!el) return;
+  unit = unit || '条';
+  page  = Math.max(1, page  || 1);
+  pages = Math.max(1, pages || 1);
+  // 用户管理 / 文章管理是全量前端筛选、只有一页，没有真正翻页函数：
+  // goFn 传空时两个按钮恒禁用且不绑 onclick，只保留统一的分页器视觉口径。
+  var prevOff = page <= 1  || !goFn;
+  var nextOff = page >= pages || !goFn;
+  var prevOn  = prevOff ? '' : ' onclick="'+goFn+'('+(page-1)+')"';
+  var nextOn  = nextOff ? '' : ' onclick="'+goFn+'('+(page+1)+')"';
+  el.style.display = '';   // 关键点：0 条时也要显示，不能再隐藏整条分页器
+  el.innerHTML =
+    '<button class="pg-btn"'+(prevOff?' disabled':'')+prevOn+'>上一页</button>'+
+    '<span class="pg-info">第 '+page+' / '+pages+' 页 · 共 '+total+' '+unit+'</span>'+
+    '<button class="pg-btn"'+(nextOff?' disabled':'')+nextOn+'>下一页</button>';
+}
+
 // ===== 局部 loading（C6）=====
 // 刷新某个区块时不再盖全屏遮罩，只在目标容器内叠一层半透明 + 小 spinner。
 function sectionLoading(target, on){
@@ -8667,7 +8726,20 @@ function renderUsers(){
       '<td>'+(u.id===state.currentUser.id ? '<span style="color:var(--text-3)">（本人）</span>' : '<span class="op-link" onclick="openEditUserModal('+u.id+')">编辑</span>')+'</td>';
     tbody.appendChild(tr);
   });
-  document.getElementById('user-count').textContent = rows.length;
+  // 空态占位：和检测历史/文章管理一个口径。
+  // 筛过（搜索词或角色不是全部）→ 搜索图标 +「重置筛选」；没筛过 → 引导新增用户。
+  // 不加的话 0 条时 tbody 是空的，只剩表头 +「共 0 条」，一大片空白像坏了。
+  if(!rows.length){
+    var filtered = !!kw || role !== 'all';
+    var tdE = document.createElement('td');
+    tdE.colSpan = 9; tdE.style.padding = '0';
+    tdE.appendChild(filtered
+      ? emptyState('search', '没有匹配的用户，换个条件或重置筛选试试', '重置筛选', resetUserFilter)
+      : emptyState('box', '暂无用户，点右上角「新增用户」创建一个', null, null));
+    var trE = document.createElement('tr'); trE.appendChild(tdE); tbody.appendChild(trE);
+  }
+  // 分页器统一口径：全量数据只有一页，传空 goFn 让「上一页/下一页」恒禁用。
+  paintPager(document.getElementById('user-pager'), 1, 1, rows.length, '');
   var ca = document.getElementById('users-checkall');
   if(ca){ ca.disabled = !state.usersEditing; ca.checked = Object.keys(state.usersCheckedIds).length === rows.length && rows.length > 0; }
 }
@@ -8688,6 +8760,7 @@ function resetUserFilter(){
   document.getElementById('user-search').value='';
   document.getElementById('user-role-filter').value='all';
   renderUsers();
+  toast('筛选已重置');
 }
 function delUser(id, name){
   confirmDialog('删除用户','确定要删除用户 <b style="color:var(--accent)">'+name+'</b> 吗？', function(){
@@ -8784,7 +8857,8 @@ function renderArticles(){
       : emptyState('doc', '还没有文章，写一篇用于安全宣教吧', '写第一篇文章', function(){ openArticleModal(0); }));
     var trE = document.createElement('tr'); trE.appendChild(tdE); tbody.appendChild(trE);
   }
-  document.getElementById('article-count').textContent = rows.length;
+  // 分页器统一口径：全量数据只有一页，传空 goFn 让「上一页/下一页」恒禁用。
+  paintPager(document.getElementById('article-pager'), 1, 1, rows.length, '');
   var ca = document.getElementById('articles-checkall');
   if(ca){ ca.disabled = !state.articlesEditing; ca.checked = Object.keys(state.articlesCheckedIds).length === rows.length && rows.length > 0; }
 }
@@ -8819,6 +8893,7 @@ function resetArticleFilter(){
   document.getElementById('article-search').value='';
   document.getElementById('article-status-filter').value='all';
   renderArticles();
+  toast('筛选已重置');
 }
 function deleteSelectedArticles(){
   var ids = Object.keys(state.articlesCheckedIds).map(function(id){return +id;});
@@ -8834,6 +8909,9 @@ function deleteSelectedArticles(){
 
 // ==================== 安全宣教（前台） ====================
 state.pubArticles = [];
+// 前端分页参数：文章是公开数据、一次性拉全量，这里在前端切片即可，不必给后端加接口。
+state.pubArticlePage = 1;
+var PUB_ARTICLE_PAGE_SIZE = 8;
 function loadPubArticles(){
   api('/api/articles/public').then(function(res){
     if(!res.data.ok) return;
@@ -8841,30 +8919,87 @@ function loadPubArticles(){
     renderPubArticles();
   });
 }
+// 分类对应的小图标（知识库按分类给不同符号，扫一眼就能区分，不用读文字）。
+// 全部用内联 SVG，离线发布不引第三方图标库。
+var _PUB_CAT_ICON = {
+  '综合':       '<path d="M12 3l2.1 5.3L20 9l-4 4 1 6-5-3-5 3 1-6-4-4 5.9-.7z"/>',
+  '操作规范':   '<path d="M9 11l2 2 4-4"/><path d="M20 12a8 8 0 11-4-6.9"/>',
+  '现场规范':   '<path d="M4 20h16"/><path d="M6 20V9l6-5 6 5v11"/><path d="M10 20v-5h4v5"/>',
+  '隐患整改':   '<path d="M12 3l9 16H3z"/><path d="M12 9v5"/><circle cx="12" cy="17" r=".6" fill="currentColor" stroke="none"/>',
+  '应急处理':   '<path d="M12 3v18M3 12h18"/><circle cx="12" cy="12" r="8"/>'
+};
+function pubArticleGoPage(p){
+  state.pubArticlePage = Math.max(1, p || 1);
+  renderPubArticles();
+}
+function resetPubArticleFilter(){
+  var s = document.getElementById('pub-article-search'); if(s) s.value = '';
+  var c = document.getElementById('pub-article-cat'); if(c) c.value = 'all';
+  state.pubArticlePage = 1;
+  renderPubArticles();
+  toast('筛选已重置');
+}
 function renderPubArticles(){
   var box = document.getElementById('pub-article-list');
   if(!box) return;
   var kw = (document.getElementById('pub-article-search')||{value:''}).value.trim().toLowerCase();
+  var cat = (document.getElementById('pub-article-cat')||{value:'all'}).value;
+  var filtered = !!(kw || cat !== 'all');
   var rows = state.pubArticles.filter(function(a){
-    return !kw || (a.title||'').toLowerCase().indexOf(kw)>=0;
+    if(cat !== 'all' && (a.category||'综合') !== cat) return false;
+    return !kw || (a.title||'').toLowerCase().indexOf(kw)>=0 || (a.summary||'').toLowerCase().indexOf(kw)>=0;
   });
+  // 筛选变化后当前页可能越界，拉回最后一页，避免停在一张空白页上。
+  var pages = Math.max(1, Math.ceil(rows.length / PUB_ARTICLE_PAGE_SIZE));
+  if(state.pubArticlePage > pages) state.pubArticlePage = pages;
+  var page = state.pubArticlePage;
+  var pageRows = rows.slice((page-1)*PUB_ARTICLE_PAGE_SIZE, page*PUB_ARTICLE_PAGE_SIZE);
+
+  // 顶部统计条：把「共 N 篇」和筛选状态显示出来，层级上先给读者一个总量概念。
+  var head = '<div class="article-list-head">' +
+    '<div class="article-list-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="18" height="18"><path d="M4 5h16M4 12h16M4 19h10"/></svg><span>文章列表</span></div>' +
+    '<div class="article-list-count">共 <b>'+rows.length+'</b> 篇'+(filtered?'（已筛选）':'')+'</div>' +
+    '</div>';
+
+  // 先把卡片骨架写进真实 DOM，再往里面挂内容。
+  // 注意：空态里的「重置筛选」按钮是靠 DOM 事件绑定的（btn.onclick = 函数）。
+  // 之前是先渲染到临时 div、再取 innerHTML 字符串拼回卡片，序列化会把事件丢掉，
+  // 结果按钮长得一模一样却点不动。所以这里必须先写骨架，再直接往真实节点挂空态。
+  box.innerHTML = head +
+    '<div class="article-list-body"></div>' +
+    '<div class="pager article-pager" id="pub-article-pager"></div>';
+  var bodyEl = box.querySelector('.article-list-body');
   if(!rows.length){
-    // 统一空态：搜不到给「清空搜索」按钮，真没文章就说明情况。
-    // 注意这里用 mountEmptyState 而非字符串拼 SVG，图标尺寸和其他页保持一致。
-    mountEmptyState(box, kw ? 'search' : 'doc',
-      kw ? ('没有匹配「'+kw+'」的文章，换个关键字试试') : '暂无文章内容',
-      kw ? '清空搜索' : null,
-      kw ? function(){ var i=document.getElementById('pub-article-search'); if(i) i.value=''; renderPubArticles(); } : null);
-    return;
-  }
-  box.innerHTML = '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px">' +
-    rows.map(function(a){
-      return '<div onclick="openArticleDetail('+a.id+')" style="padding:18px;border:1px solid #2a2f38;border-radius:12px;background:#1b1f26;cursor:pointer;transition:.2s" onmouseover="this.style.borderColor=\'var(--accent)\'" onmouseout="this.style.borderColor=\'#2a2f38\'">'+
-        '<div style="font-weight:700;margin-bottom:8px">'+a.title+'</div>'+
-        '<div style="color:var(--text-2);font-size:13px;line-height:1.6;min-height:42px">'+(a.summary||'暂无摘要')+'</div>'+
-        '<div style="margin-top:12px;color:var(--text-3);font-size:12px">'+(a.category||'综合')+' · '+(a.author||'系统')+' · '+(a.created_at||'')+'</div>'+
+    // 统一空态：筛过给「重置筛选」，没筛过就说明暂时没文章。
+    mountEmptyState(bodyEl, filtered ? 'search' : 'doc',
+      filtered ? '没有符合条件的文章，换个关键词或重置筛选试试' : '暂无文章内容',
+      filtered ? '重置筛选' : null,
+      filtered ? resetPubArticleFilter : null);
+  } else {
+    // 通栏文章列表：左侧分类图标 + 标题/摘要，右侧分类徽章、作者与日期。
+    // 层级：标题（最重）→ 摘要（中）→ 作者/日期（轻）；图标与徽章点缀，不再是纯文字堆砌。
+    bodyEl.innerHTML = '<div class="article-list">' + pageRows.map(function(a){
+      var cat2 = a.category || '综合';
+      var ico = _PUB_CAT_ICON[cat2] || _PUB_CAT_ICON['综合'];
+      return '<div class="article-row" onclick="openArticleDetail('+a.id+')" role="button" tabindex="0" onkeydown="if(event.key===\'Enter\')openArticleDetail('+a.id+')">' +
+        '<span class="article-row-bar"></span>' +
+        '<span class="article-row-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" width="20" height="20">'+ico+'</svg></span>' +
+        '<div class="article-row-main">' +
+          '<div class="article-row-title">'+escHtml(a.title||'（无标题）')+'</div>' +
+          '<div class="article-row-summary">'+escHtml(a.summary||'暂无摘要')+'</div>' +
+        '</div>' +
+        '<div class="article-row-meta">' +
+          '<span class="article-row-cat">'+escHtml(cat2)+'</span>' +
+          '<span class="article-row-author">'+escHtml(a.author||'系统')+'</span>' +
+          '<time class="article-row-date">'+escHtml(a.created_at||'')+'</time>' +
+        '</div>' +
+        '<span class="article-row-arrow">›</span>' +
       '</div>';
     }).join('') + '</div>';
+  }
+
+  // 分页器：放在列表卡片内部最底部（panel 用纵向 flex + 分页器 margin-top:auto）。
+  paintPager(document.getElementById('pub-article-pager'), page, pages, rows.length, 'pubArticleGoPage');
 }
 
 function openArticleDetail(id){
@@ -8873,7 +9008,10 @@ function openArticleDetail(id){
     var a = res.data.article;
     document.getElementById('ad-title').textContent = a.title;
     document.getElementById('ad-meta').textContent = (a.category||'综合')+' · '+(a.author||'系统')+' · '+(a.created_at||'');
-    document.getElementById('ad-body').textContent = a.content || a.summary || '（暂无正文）';
+    // 正文走统一的 Markdown 渲染（跟编辑预览同一函数），标题/表格/加粗/引用都能正常显示
+    var body = document.getElementById('ad-body');
+    body.innerHTML = renderMarkdown(a.content || a.summary || '（暂无正文）');
+    body.classList.add('md-body');
     document.getElementById('article-detail-modal').classList.add('show');
   });
 }
@@ -8886,6 +9024,9 @@ function toggleModelsEdit(){
   document.getElementById('btn-edit-models').textContent = state.modelsEditing ? '完成' : '编辑';
   document.getElementById('btn-batch-del-models').style.display = state.modelsEditing ? 'inline-block' : 'none';
   document.getElementById('btn-checkall-models').style.display = state.modelsEditing ? 'inline-block' : 'none';
+  // 编辑模式下隐藏重置按钮（搜索框也失去意义），给「全选/删除所选」腾位置
+  var rb = document.getElementById('btn-reset-model-filter');
+  if(rb) rb.style.display = state.modelsEditing ? 'none' : 'inline-block';
   if(!state.modelsEditing) state.modelCheckedIds = {};  // 退出编辑模式清空勾选
   renderModels();
   updateModelsCheckAllLabel();
@@ -9134,8 +9275,11 @@ var _fbImages = [];
 
 function loadFeedback(){
   var isAdmin = state.currentUser && state.currentUser.role === 'admin';
+  // 管理员视图必须用 flex 显示（不能用 block）：CSS 里 #feedback-admin-view 是纵向 flex 容器，
+  // 内部的 .tbl-wrap 靠 flex:1 吃掉剩余高度、才能把卡片和分页器撑到页面底部。
+  // 这里若写成 block，内联样式会覆盖 CSS 的 display:flex，卡片就只按内容高度显示、下方留白。
   document.getElementById('feedback-user-view').style.display = isAdmin ? 'none' : 'block';
-  document.getElementById('feedback-admin-view').style.display = isAdmin ? 'block' : 'none';
+  document.getElementById('feedback-admin-view').style.display = isAdmin ? 'flex' : 'none';
   document.getElementById('nav-feedback-title').textContent = isAdmin ? '反馈问题管理' : '问题反馈';
   if(isAdmin){ loadAdminFeedback(); } else { loadMyFeedback(); }
 }
@@ -9197,15 +9341,9 @@ function myFbGoPage(p){
   loadMyFeedback();
 }
 function renderMyFeedbackPager(){
-  var pager = document.getElementById('my-feedback-pager');
-  if(!pager) return;
   var total = state.myFbTotal || 0, page = state.myFbPage || 1, limit = state.myFbLimit || 20;
   var pages = Math.max(1, Math.ceil(total / limit));
-  if(total === 0){ pager.innerHTML = '共 0 条'; return; }
-  pager.innerHTML =
-    '<button class="pg-btn"'+(page<=1?' disabled':'')+' onclick="myFbGoPage('+(page-1)+')">上一页</button>'+
-    '<span class="pg-info">第 '+page+' / '+pages+' 页 · 共 '+total+' 条</span>'+
-    '<button class="pg-btn"'+(page>=pages?' disabled':'')+' onclick="myFbGoPage('+(page+1)+')">下一页</button>';
+  paintPager(document.getElementById('my-feedback-pager'), page, pages, total, 'myFbGoPage');
 }
 function renderMyFeedback(){
   var fbs = state.myFeedbacks || [];   // 后端已按 类型+关键字+分页 返回当前页
@@ -9401,15 +9539,9 @@ function adminFbGoPage(p){
   loadAdminFeedback();
 }
 function renderAdminFeedbackPager(){
-  var pager = document.getElementById('fb-pager');
-  if(!pager) return;
   var total = state.adminFbTotal || 0, page = state.adminFbPage || 1, limit = state.adminFbLimit || 20;
   var pages = Math.max(1, Math.ceil(total / limit));
-  if(total === 0){ pager.innerHTML = '共 0 条'; return; }
-  pager.innerHTML =
-    '<button class="pg-btn"'+(page<=1?' disabled':'')+' onclick="adminFbGoPage('+(page-1)+')">上一页</button>'+
-    '<span class="pg-info">第 '+page+' / '+pages+' 页 · 共 '+total+' 条</span>'+
-    '<button class="pg-btn"'+(page>=pages?' disabled':'')+' onclick="adminFbGoPage('+(page+1)+')">下一页</button>';
+  paintPager(document.getElementById('fb-pager'), page, pages, total, 'adminFbGoPage');
 }
 function renderAdminFeedback(){
   var rows = (state.allFeedbacks||[]);   // 后端已按 状态+关键字+分页 返回当前页
@@ -9726,45 +9858,139 @@ function openArticleModal(aid){
   document.getElementById('aa-summary').value = a ? (a.summary||'') : '';
   document.getElementById('aa-content').value = a ? (a.content||'') : '';
   document.getElementById('aa-category').value = a ? (a.category||'综合') : '综合';
-  document.getElementById('aa-status').value = a ? (a.status||'published') : 'published';
+  // 状态下拉回填：先按文章真实状态赋值；若后端给了下拉框里没有的值（如历史遗留状态），
+  // 浏览器会把 value 置成空串导致下拉框看起来「空白」，这里兜底回退到 published。
+  var stSel = document.getElementById('aa-status');
+  stSel.value = a ? (a.status||'published') : 'published';
+  if(!stSel.value) stSel.value = 'published';
   document.getElementById('article-modal-title').textContent = a ? '编辑文章' : '新增文章';
   renderArticlePreview();
+  initArticleScrollSync();
   document.getElementById('article-modal').classList.add('show');
 }
-// 正文预览（D-28）：只认三种最常用的写法 —— 空行分段、行首「- 」列表、「## 」小标题。
-// 不做完整 Markdown，避免引入第三方库；预览和前台详情页的排版口径保持一致。
+// 正文「左输入 / 右预览」滚动联动：动任一边，另一边按滚动比例跟着走。
+// syncing 锁避免 A 滚→同步 B→B 又触发同步 A 的回环抖动；只绑一次（用 __syncBound 标记）。
+function initArticleScrollSync(){
+  var ta = document.getElementById('aa-content');
+  var pv = document.getElementById('aa-preview');
+  if(!ta || !pv || ta.__syncBound) return;
+  ta.__syncBound = pv.__syncBound = true;
+  var syncing = false;
+  function link(src, dst){
+    src.addEventListener('scroll', function(){
+      if(syncing) return;
+      // 用「滚动过的百分比」对齐：两边内容高度不同也能大致同步
+      var maxSrc = src.scrollHeight - src.clientHeight;
+      var maxDst = dst.scrollHeight - dst.clientHeight;
+      if(maxSrc <= 0 || maxDst <= 0) return;
+      syncing = true;
+      dst.scrollTop = (src.scrollTop / maxSrc) * maxDst;
+      // 同步完立刻解锁（scroll 事件是同步派发的，这里不会被自己的回环影响）
+      requestAnimationFrame(function(){ syncing = false; });
+    });
+  }
+  link(ta, pv);
+  link(pv, ta);
+}
+// ===== 轻量 Markdown 渲染：文章预览与前台详情共用同一个函数，保证两边口径一致 =====
+// 不引第三方库（项目离线发布，加库要动打包白名单）。支持知识库常用的：
+//   标题 #~####、加粗 **、斜体 *、行内代码 `、代码块 ```、引用 >、
+//   无序列表 -/*、有序列表 1.、表格 |...|、分隔线 ---。
+// 安全：所有文本先 escHtml 再替换行内标记，杜绝正文里夹 HTML 造成注入。
+function mdInline(text){
+  return text
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/(^|[^*])\*([^*]+)\*(?!\*)/g, '$1<em>$2</em>');
+}
+function isTableSep(l){
+  return /^\s*\|?[\s:|-]+\|?\s*$/.test(l) && l.indexOf('-') >= 0;
+}
+function renderMarkdown(raw){
+  var lines = String(raw == null ? '' : raw).replace(/\r\n/g, '\n').split('\n');
+  var out = [], i = 0, n = lines.length;
+  // 表格单元格拆分：去掉首尾的 |，按 | 切分
+  function cells(l){
+    return l.replace(/^\s*\|/, '').replace(/\|\s*$/, '').split('|').map(function(c){ return c.trim(); });
+  }
+  while(i < n){
+    var line = lines[i];
+    // 代码块：``` 开头到下一个 ```
+    if(/^\s*```/.test(line)){
+      var code = [];
+      i++;
+      while(i < n && !/^\s*```/.test(lines[i])){ code.push(escHtml(lines[i])); i++; }
+      if(i < n) i++;
+      out.push('<pre><code>' + code.join('\n') + '</code></pre>');
+      continue;
+    }
+    // 空行直接跳过（段落靠连续非空行聚合）
+    if(!line.trim()){ i++; continue; }
+    // 标题 # ~ ####
+    var m = line.match(/^\s*(#{1,4})\s+(.*)$/);
+    if(m){
+      var lv = m[1].length;
+      out.push('<h' + lv + '>' + mdInline(escHtml(m[2])) + '</h' + lv + '>');
+      i++; continue;
+    }
+    // 分隔线 --- / *** / ___
+    if(/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)){ out.push('<hr>'); i++; continue; }
+    // 表格：当前行以 | 开头，且下一行是 |---|---| 分隔行
+    if(/^\s*\|/.test(line) && i + 1 < n && isTableSep(lines[i + 1])){
+      var head = cells(line); i += 2;
+      var tbody = [];
+      while(i < n && /^\s*\|/.test(lines[i])){ tbody.push(cells(lines[i])); i++; }
+      var t = '<table><thead><tr>' + head.map(function(c){ return '<th>' + mdInline(escHtml(c)) + '</th>'; }).join('') + '</tr></thead><tbody>';
+      tbody.forEach(function(r){
+        t += '<tr>' + r.map(function(c){ return '<td>' + mdInline(escHtml(c)) + '</td>'; }).join('') + '</tr>';
+      });
+      out.push(t + '</tbody></table>');
+      continue;
+    }
+    // 引用（连续 > 行合并）
+    if(/^\s*>\s?/.test(line)){
+      var q = [];
+      while(i < n && /^\s*>\s?/.test(lines[i])){ q.push(mdInline(escHtml(lines[i].replace(/^\s*>\s?/, '')))); i++; }
+      out.push('<blockquote>' + q.join('<br>') + '</blockquote>');
+      continue;
+    }
+    // 无序列表（连续 - / * 行）
+    if(/^\s*[-*]\s+/.test(line)){
+      var ul = [];
+      while(i < n && /^\s*[-*]\s+/.test(lines[i])){ ul.push('<li>' + mdInline(escHtml(lines[i].replace(/^\s*[-*]\s+/, ''))) + '</li>'); i++; }
+      out.push('<ul>' + ul.join('') + '</ul>');
+      continue;
+    }
+    // 有序列表（连续 1. 行）
+    if(/^\s*\d+\.\s+/.test(line)){
+      var ol = [];
+      while(i < n && /^\s*\d+\.\s+/.test(lines[i])){ ol.push('<li>' + mdInline(escHtml(lines[i].replace(/^\s*\d+\.\s+/, ''))) + '</li>'); i++; }
+      out.push('<ol>' + ol.join('') + '</ol>');
+      continue;
+    }
+    // 普通段落：合并连续的非特殊行，行内换行用 <br>
+    var para = [];
+    while(i < n && lines[i].trim() &&
+          !/^\s*(#{1,4}\s|>|[-*]\s|\d+\.\s|```|\|)/.test(lines[i]) &&
+          !/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(lines[i])){
+      para.push(mdInline(escHtml(lines[i].trim()))); i++;
+    }
+    if(para.length) out.push('<p>' + para.join('<br>') + '</p>');
+    else i++; // 兜底推进，防死循环
+  }
+  return out.join('\n');
+}
+// 正文预览（D-28）：实时渲染，和前台详情共用 renderMarkdown
 function renderArticlePreview(){
   var ta = document.getElementById('aa-content');
   var box = document.getElementById('aa-preview');
   if(!ta || !box) return;
-  var raw = (ta.value || '').replace(/\r\n/g, '\n').trim();
+  var raw = (ta.value || '').trim();
   if(!raw){
     box.innerHTML = '<p class="art-preview-empty">在左侧输入正文，这里实时预览</p>';
     return;
   }
-  var blocks = raw.split(/\n{2,}/);
-  var out = '';
-  blocks.forEach(function(blk){
-    var lines = blk.split('\n').filter(function(l){ return l.trim() !== ''; });
-    if(!lines.length) return;
-    // 整块都是「- 」开头 → 渲染成列表
-    var isList = lines.every(function(l){ return /^\s*[-*]\s+/.test(l); });
-    if(isList){
-      out += '<ul>' + lines.map(function(l){
-        return '<li>' + escHtml(l.replace(/^\s*[-*]\s+/, '')) + '</li>';
-      }).join('') + '</ul>';
-      return;
-    }
-    lines.forEach(function(l){
-      var m = l.match(/^\s*#{1,3}\s+(.*)$/);
-      if(m){
-        out += '<h4>' + escHtml(m[1]) + '</h4>';
-      } else {
-        out += '<p>' + escHtml(l) + '</p>';
-      }
-    });
-  });
-  box.innerHTML = out || '<p class="art-preview-empty">在左侧输入正文，这里实时预览</p>';
+  box.innerHTML = renderMarkdown(raw);
 }
 function submitArticle(){
   var title = document.getElementById('aa-title').value.trim();
@@ -10473,6 +10699,23 @@ function loadTrainJobs(){
   });
 }
 
+// 训练任务前端分页：列表是一次性拉全量的，这里在前端切片，不动后端接口。
+var TRAIN_JOB_PAGE_SIZE = 8;
+var trainJobPage = 1;
+function trainJobGoPage(p){
+  trainJobPage = Math.max(1, p || 1);
+  renderTrainJobs();
+}
+// 训练任务「重置筛选」：搜索框 + 状态下拉一起回默认，再重新渲染。
+// 工具栏的「重置筛选」按钮和空态里的「重置筛选」共用这一个函数，口径统一。
+function resetTrainJobFilter(){
+  var s = document.getElementById('train-search'); if(s) s.value = '';
+  var f = document.getElementById('train-status-filter'); if(f) f.value = '';
+  trainJobPage = 1;
+  renderTrainJobs();
+  toast('筛选已重置');
+}
+
 function renderTrainJobs(){
   var listEl=document.getElementById('train-job-list');
   if(!listEl) return;
@@ -10483,6 +10726,11 @@ function renderTrainJobs(){
     if(sf && j.status!==sf) return false;
     return true;
   });
+  // 前端切片分页：筛选变化后当前页可能越界，拉回最后一页避免停在空白页。
+  var pages = Math.max(1, Math.ceil(jobs.length / TRAIN_JOB_PAGE_SIZE));
+  if(trainJobPage > pages) trainJobPage = pages;
+  var page = trainJobPage;
+  var pageJobs = jobs.slice((page-1)*TRAIN_JOB_PAGE_SIZE, page*TRAIN_JOB_PAGE_SIZE);
   document.getElementById('train-job-count').textContent=trainJobs.length;
 
   // 新建表单 / 进行中横幅
@@ -10511,22 +10759,19 @@ function renderTrainJobs(){
     // 统一空态：筛过就给「重置筛选」，没筛过且确实没任务就引导去上方表单建一个。
     var filtered = !!(kw || sf);
     if(filtered){
-      mountEmptyState(listEl, 'search', '没有符合条件的训练任务，换个条件试试', '重置筛选', function(){
-        var s = document.getElementById('train-search'); if(s) s.value = '';
-        var f = document.getElementById('train-status-filter'); if(f) f.value = '';
-        renderTrainJobs();
-        toast('筛选已重置');
-      });
+      mountEmptyState(listEl, 'search', '没有符合条件的训练任务，换个条件试试', '重置筛选', resetTrainJobFilter);
     } else {
       mountEmptyState(listEl, 'box', '还没有训练任务，在上方表单创建一个吧', '去训练', function(){
         var form = document.getElementById('train-form-card');
         if(form && form.scrollIntoView) form.scrollIntoView({behavior:'smooth', block:'center'});
       });
     }
+    // 0 个任务也显示统一分页器「第 1/1 页 · 共 0 个」，跟其他列表页一致。
+    paintPager(document.getElementById('train-job-pager'), 1, 1, 0, 'trainJobGoPage', '个');
     return;
   }
 
-  listEl.innerHTML=jobs.map(function(j){
+  listEl.innerHTML=pageJobs.map(function(j){
     var st=TRAIN_STATUS[j.status]||TRAIN_STATUS.unregistered;
     var checked=trainChecked[j.job_name]?'checked':'';
     var checkbox=trainEdit
@@ -10557,6 +10802,7 @@ function renderTrainJobs(){
       '<div class="tj-actions">'+btns+'</div>'+
     '</div>';
   }).join('');
+  paintPager(document.getElementById('train-job-pager'), page, pages, jobs.length, 'trainJobGoPage', '个');
 }
 
 function jobActionButtons(j){
