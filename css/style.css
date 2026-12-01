@@ -87,6 +87,10 @@ select.input option{background:var(--card);color:var(--text)}
 .login-forgot:hover{text-decoration:underline}
 /* 验证码：图下面挂一行「看不清？换一张」（D-35）。
    原来只靠 title 提示，触屏和触控板上根本看不到那行提示。 */
+/* 验证码行：输入框与验证码图片「顶部对齐」。
+   图片下面挂了「看不清？换一张」把 captcha-box 撑得比输入框高，
+   若用 align-items:center 垂直居中，图片会被顶上去、和输入框不齐 —— 这里改顶部对齐。 */
+.captcha-row{display:flex;gap:10px;align-items:flex-start}
 .captcha-box{display:flex;flex-direction:column;align-items:center;gap:3px;flex-shrink:0}
 .captcha-refresh{font-size:11.5px;color:var(--accent);cursor:pointer;white-space:nowrap;line-height:1.4}
 .captcha-refresh:hover{text-decoration:underline}
@@ -105,7 +109,9 @@ select.input option{background:var(--card);color:var(--text)}
 .sidebar .brand-logo{width:44px;height:44px;font-size:12px}
 .user-card{background:var(--card);border:1px solid var(--line-soft);border-radius:14px;padding:14px;margin-top:4px}
 .user-row{display:flex;align-items:center;gap:12px}
-.avatar{width:44px;height:44px;border-radius:50%;background:#4a5462;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:17px}
+.avatar{width:44px;height:44px;border-radius:50%;background:#4a5462;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:17px;overflow:hidden}
+/* 用户头像图片：三处头像容器(.avatar/.topbar-avatar/.big-avatar)共用，铺满且不变形 */
+.avatar-img{width:100%;height:100%;object-fit:cover;display:block}
 .user-name{font-size:15px;font-weight:700}
 .role-tag{display:inline-block;margin-top:3px;font-size:11px;font-weight:600;color:#fff;background:var(--orange);padding:2px 8px;border-radius:5px}
 .user-meta{font-size:12px;color:var(--text-3);margin-top:10px}
@@ -155,7 +161,7 @@ select.input option{background:var(--card);color:var(--text)}
 /* 顶栏用户胶囊（D-46）：点一下进个人中心，窄屏只留头像不占地方 */
 .topbar-user{display:flex;align-items:center;gap:8px;padding:4px 12px 4px 4px;border-radius:999px;border:1px solid var(--line);cursor:pointer;transition:.15s}
 .topbar-user:hover{border-color:var(--accent);background:rgba(201,152,107,.08)}
-.topbar-avatar{width:27px;height:27px;border-radius:50%;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-size:12.5px;font-weight:700;flex-shrink:0}
+.topbar-avatar{width:27px;height:27px;border-radius:50%;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-size:12.5px;font-weight:700;flex-shrink:0;overflow:hidden}
 .topbar-name{font-size:13px;color:var(--text-2);max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media (max-width:640px){.topbar-name{display:none}.topbar-user{padding:4px}}
 
@@ -418,7 +424,7 @@ input[type=checkbox]:disabled{opacity:.45;cursor:not-allowed}
 /* 右卡：标题块固定在上，4 个设置项等分剩余高度 */
 .profile-grid>.panel:last-child>div:nth-child(n+2){flex:1}
 .big-avatar{font-size:34px;font-weight:800;color:var(--text);line-height:1}
-.profile-left .big-avatar{width:80px;height:80px;border-radius:18px;background:var(--accent);display:flex;align-items:center;justify-content:center;color:#fff;font-size:34px;font-weight:800}
+.profile-left .big-avatar{width:80px;height:80px;border-radius:18px;background:var(--accent);display:flex;align-items:center;justify-content:center;color:#fff;font-size:34px;font-weight:800;overflow:hidden}
 .profile-name{font-size:28px;font-weight:800;margin-top:18px}
 .profile-role{font-size:15px;color:var(--text-2)}
 .info-card{background:var(--card-2);border-radius:12px;padding:16px 20px;margin-top:16px}

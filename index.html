@@ -248,7 +248,7 @@
       <div class="login-right" data-page-node-id="DAD8rred2BrCEcvQyQflAT">
         <div class="eyebrow" data-page-node-id="GT0fLwYMePCJsstcgliKfH">账户注册</div>
         <h2 data-page-node-id="xzb9eBJHGOmcTPsnE7FBnN">Sign Up</h2>
-        <div class="field" data-page-node-id="AhMYyvHKcoGQVMGaHRBKDZ"><label data-page-node-id="75sRj6WOhnbctrYTfMzNuW">用户名 <span style="font-weight:400;color:var(--text-3);font-size:12px" data-page-node-id="B9fC53CzlacAVDCBmsfFJm">（选填，不填自动生成）</span></label><input type="text" id="reg-username" placeholder="选填，3-20 位字母/数字/下划线，不填自动生成" autocomplete="username" pattern="[A-Za-z0-9_]{3,20}" maxlength="20" data-page-node-id="LDCb98NnTYunE2RZ4LfHc7"></div>
+        <div class="field" data-page-node-id="AhMYyvHKcoGQVMGaHRBKDZ"><label data-page-node-id="75sRj6WOhnbctrYTfMzNuW">用户名 <span style="font-weight:400;color:var(--text-3);font-size:12px" data-page-node-id="B9fC53CzlacAVDCBmsfFJm">（选填，不填自动生成）</span></label><input type="text" id="reg-username" placeholder="选填，2-20 位中文/字母/数字/下划线，不填自动生成" autocomplete="username" pattern="[一-龥A-Za-z0-9_]{2,20}" maxlength="20" data-page-node-id="LDCb98NnTYunE2RZ4LfHc7"></div>
         <div class="field" data-page-node-id="eQz1UDtl0lEofzQzOurIUO"><label data-page-node-id="4Dw8socEsruJtUCQ7Cz40L"><span class="req" data-page-node-id="rvLudZ6qAeyqcM09eEooAC">*</span>手机号</label><input type="tel" id="reg-phone" placeholder="请输入 11 位手机号" autocomplete="tel" maxlength="11" data-page-node-id="5F3YR3RRWgL55D7W7GzhK7"></div>
         <div class="field pw" data-page-node-id="bNKFHaRMEXU7C20g62mk28">
           <label data-page-node-id="tHZTLxjeWwt56HlBs8yIrF"><span class="req" data-page-node-id="beHzyp8AwDVSQAR2DWwftD">*</span>密码</label>
@@ -259,7 +259,7 @@
           <input type="password" id="reg-password2" placeholder="再次输入密码" data-page-node-id="0OCv3jugNN95jl1w8gWSA9">
         </div>
         <div class="field" data-page-node-id="9vxNNdmtiP34Z1KDvigZus"><label data-page-node-id="sHt0haEsyxoPDFeAlZW4Fe"><span class="req" data-page-node-id="x2TXBQi7LeLVIkKYGkjN0P">*</span>验证码 <span style="font-weight:400;color:var(--text-3);font-size:12px" data-page-node-id="kByTFpAbuhfrxbvQJ7EBG2">（不区分大小写）</span></label>
-          <div style="display:flex;gap:10px;align-items:center" data-page-node-id="Ur9H537cHIvjyiKr3KUijF">
+          <div class="captcha-row" data-page-node-id="Ur9H537cHIvjyiKr3KUijF">
             <input type="text" id="captcha-register" placeholder="输入右图字符" autocomplete="off" maxlength="4" style="flex:1" data-page-node-id="grYpPNV9kcqmZGPaGh4jJp">
             <div class="captcha-box" data-page-node-id="CAPregister01">
               <img id="captcha-register-img" src="" onclick="loadCaptcha('register')" title="点击刷新" alt="图形验证码" style="height:42px;border-radius:8px;cursor:pointer;border:1px solid var(--line)" data-page-node-id="GjdzceEeC4U34MNpuLTaSL">
@@ -415,7 +415,10 @@
               <span class="more" onclick="go('history')" data-page-node-id="cA0HT4wl4RaE9FSBeOrNUE">查看全部</span>
             </div>
             <div id="dash-recent" data-page-node-id="HuSdmcTIZNQlysH3gIDosd">
-              <div class="record-item" style="color:var(--text-3)" data-page-node-id="jb14MePE9tLsklPEvNLAJ6">暂无检测记录</div>
+              <div class="empty-state" data-page-node-id="jb14MePE9tLsklPEvNLAJ6">
+                <svg class="es-ico" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/></svg>
+                <p class="es-txt">还没有检测记录，先去做一次检测吧</p>
+              </div>
             </div>
           </div>
         </div>
@@ -1345,16 +1348,9 @@
         </div>
       </div>
       <div class="panel" style="margin-top:20px" id="pub-article-list" data-page-node-id="bsoyWHkl5JGWqCDfCbfRgQ">
-        <div class="empty-box-wrap" data-page-node-id="fkG8XgLh3U75xmDGETkGCX">
-          <svg class="empty-box" viewBox="0 0 200 180" fill="none" data-page-node-id="DODmU3p4UNNi3cxB66qQMA">
-            <g opacity=".92" data-page-node-id="SidTL1Yx6AhpdS9bJ5biCk">
-              <path d="M55 95 L20 70 L55 55 L90 80 Z" fill="#e9ebee" data-page-node-id="v7NDUCfJqllhGN0NFsMcT5"/>
-              <path d="M145 95 L180 70 L145 55 L110 80 Z" fill="#dcdfe4" data-page-node-id="Lbzx6vAm8Fq6SJJjzMiZ1y"/>
-              <path d="M55 95 L55 145 L100 165 L145 145 L145 95 L100 115 Z" fill="#f2f3f5" data-page-node-id="eS0NdMhU1iiE6OeiFUF23J"/>
-              <path d="M55 95 L100 115 L145 95 L100 80 Z" fill="#c9cdd4" opacity=".55" data-page-node-id="Tmfaesq1dgGNucNxtmFlor"/>
-            </g>
-          </svg>
-          <div class="empty-txt" data-page-node-id="BNWY4fLBOK7JoBb38tFiDG">暂无文章内容</div>
+        <div class="empty-state" data-page-node-id="fkG8XgLh3U75xmDGETkGCX">
+          <svg class="es-ico" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" data-page-node-id="DODmU3p4UNNi3cxB66qQMA"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5"/></svg>
+          <p class="es-txt" data-page-node-id="BNWY4fLBOK7JoBb38tFiDG">暂无文章内容</p>
         </div>
       </div>
     </div>
@@ -1464,7 +1460,9 @@
       <div class="profile-grid" style="grid-template-columns: 340px 1fr; gap:20px;" data-page-node-id="qfawDj7nOSVaDjG3IVMvPy">
         <!-- 左侧：用户信息卡 -->
         <div class="panel" style="text-align:center; padding:32px 24px;" data-page-node-id="s3wR7r5kZuwj3x8ztv0vkV">
-          <div class="big-avatar" id="profile-avatar" style="width:72px;height:72px;font-size:34px;margin:0 auto 16px;" data-page-node-id="f4xLychA37MXCMRjV4RUwc">—</div>
+          <div class="big-avatar" id="profile-avatar" style="width:72px;height:72px;font-size:34px;margin:0 auto 0;overflow:hidden;display:flex;align-items:center;justify-content:center;" data-page-node-id="f4xLychA37MXCMRjV4RUwc">—</div>
+          <button class="btn btn-ghost" type="button" onclick="document.getElementById('avatar-file').click()" style="margin:10px auto 16px;font-size:12px;padding:4px 12px;" data-page-node-id="avatarBtn01">更换头像</button>
+          <input type="file" id="avatar-file" accept="image/jpeg,image/png,image/gif,image/webp" style="display:none" onchange="uploadAvatar(this)" data-page-node-id="avatarFile01">
           <div class="profile-name" id="profile-name" style="font-size:22px;font-weight:700;color:#f2efe9;margin-bottom:4px;" data-page-node-id="lS4mHM8vC60SvTpR6PdTeF">—</div>
           <div class="profile-role" id="profile-role" style="font-size:13px;color:var(--text-3);margin-bottom:24px;" data-page-node-id="GlubP9uTvxczA4TlhAoJL1">—</div>
           <div style="text-align:left;" data-page-node-id="WqtijrTAxOhlxv5cuwgbcO">
@@ -1675,9 +1673,9 @@
     </div>
     <div class="modal-body" data-page-node-id="sh71mURsRO4y743SMUKZqp">
       <div class="field" data-page-node-id="O5BgnXBWvQU50x2n51QStu"><label data-page-node-id="rN34xCY3ZZHvDMNFMVGGGB">当前用户名</label><input type="text" id="name-current" disabled style="opacity:.6" data-page-node-id="lK7vBjjmi3QrLdoeGFWCf6"></div>
-      <div class="field" data-page-node-id="1eFCqEGi0w94YG1X9ZYVyu"><label data-page-node-id="4lkPYqghnFd7s9GLZpAYuI"><span class="req" data-page-node-id="gAAnBTHQBE8untD7srVM8C">*</span>新用户名</label><input type="text" id="new-username" placeholder="3-20 位，字母/数字/下划线" pattern="[A-Za-z0-9_]{3,20}" maxlength="20" data-page-node-id="unaM4JUyXeinKwTHFsowo1"></div>
+      <div class="field" data-page-node-id="1eFCqEGi0w94YG1X9ZYVyu"><label data-page-node-id="4lkPYqghnFd7s9GLZpAYuI"><span class="req" data-page-node-id="gAAnBTHQBE8untD7srVM8C">*</span>新用户名</label><input type="text" id="new-username" placeholder="2-20 位，支持中文/字母/数字/下划线" pattern="[一-龥A-Za-z0-9_]{2,20}" maxlength="20" data-page-node-id="unaM4JUyXeinKwTHFsowo1"></div>
       <div class="field" data-page-node-id="FAMTAI2DuwKSSlGJuwh7gI"><label data-page-node-id="eqHgY6do1USPoLquj8iT0K"><span class="req" data-page-node-id="xAiHJBzcVGLOvehzuWbBah">*</span>验证码 <span style="font-weight:400;color:var(--text-3);font-size:12px" data-page-node-id="Jeutu5xEKhnkTxn6KdNE5T">（不区分大小写）</span></label>
-        <div style="display:flex;gap:10px;align-items:center" data-page-node-id="AYqDOXBdzLgHkwGHJiX5aX">
+        <div class="captcha-row" data-page-node-id="AYqDOXBdzLgHkwGHJiX5aX">
           <input type="text" id="captcha-name" placeholder="输入右图字符" autocomplete="off" maxlength="4" style="flex:1" data-page-node-id="xsTNw2msXc1GYDtARSTpQ9">
           <div class="captcha-box" data-page-node-id="CAPname01">
             <img id="captcha-name-img" src="" onclick="loadCaptcha('name')" title="点击刷新" alt="图形验证码" style="height:42px;border-radius:8px;cursor:pointer;border:1px solid var(--line)" data-page-node-id="lTyKqZcDHpIGKZlo39qeTu">
@@ -1704,7 +1702,7 @@
       <div class="field" data-page-node-id="hDxF2btnlcSlRb6C6GfiAo"><label data-page-node-id="esnCazpeepK5E8oWOt45IJ">当前手机号</label><input type="text" id="phone-current" disabled style="opacity:.6" data-page-node-id="C0Qkzfzt70UoBt5f6d7fAC"></div>
       <div class="field" data-page-node-id="1Fmy5aWSxN7rICgeIS2e7C"><label data-page-node-id="MnQ8WAJGnoUKyfjGHRmYmA"><span class="req" data-page-node-id="fFtcomAfG7KqlcuIGo4CSF">*</span>新手机号</label><input type="tel" id="new-phone" placeholder="请输入 11 位手机号" maxlength="11" data-page-node-id="9yrtocqDnXkNHCFEFGqEWs"></div>
       <div class="field" data-page-node-id="PS6CkoDPv36YEoHJbNX5bs"><label data-page-node-id="4Y8jPJuYaGHpogG9CmwlxV"><span class="req" data-page-node-id="loeGWG5Xj3kgr7pBxJsaHW">*</span>验证码 <span style="font-weight:400;color:var(--text-3);font-size:12px" data-page-node-id="EKFzC8M8GA4ZPF0F5NYE6V">（不区分大小写）</span></label>
-        <div style="display:flex;gap:10px;align-items:center" data-page-node-id="qkZh4FpEQeDfSaU3joBIgn">
+        <div class="captcha-row" data-page-node-id="qkZh4FpEQeDfSaU3joBIgn">
           <input type="text" id="captcha-phone" placeholder="输入右图字符" autocomplete="off" maxlength="4" style="flex:1" data-page-node-id="jWVq0RIIYeaOYEe9hZECuQ">
           <div class="captcha-box" data-page-node-id="CAPphone01">
             <img id="captcha-phone-img" src="" onclick="loadCaptcha('phone')" title="点击刷新" alt="图形验证码" style="height:42px;border-radius:8px;cursor:pointer;border:1px solid var(--line)" data-page-node-id="kAaS0M2AZBK1vSsmVTheZQ">
@@ -1732,7 +1730,7 @@
       <div class="field" data-page-node-id="XWqoVjrEOPD1STLW1y4Pqp"><label data-page-node-id="eGLLwjlHmITButnE3H1ed5"><span class="req" data-page-node-id="UBHagF9iJMZlZgyOQqRFV8">*</span>新密码</label><input type="password" id="pw-new" placeholder="6-20 位新密码" data-page-node-id="3OfWHHqXIrTYtpMUv3EaT5"></div>
       <div class="field" data-page-node-id="oubNGyYcUwb17C4uRingJC"><label data-page-node-id="cYKthqElN3yWk58maNLplz"><span class="req" data-page-node-id="g3qXjUNuD3GY31hp8j9fNb">*</span>确认新密码</label><input type="password" id="pw-new2" placeholder="请再次输入新密码" data-page-node-id="CDNteo6loVnPyLnjGXyuWF"></div>
       <div class="field" data-page-node-id="kJi5YBYYcAKbbjTwdPYbrB"><label data-page-node-id="AqGkkS1oBbO7HwYpq1ddH2"><span class="req" data-page-node-id="zwps2NNRwefe8kSKTOqGFU">*</span>验证码 <span style="font-weight:400;color:var(--text-3);font-size:12px" data-page-node-id="kGEGMLEgYnKeVypKinClJT">（不区分大小写）</span></label>
-        <div style="display:flex;gap:10px;align-items:center" data-page-node-id="dg6QqtBEX7ZYDX0u8D30EU">
+        <div class="captcha-row" data-page-node-id="dg6QqtBEX7ZYDX0u8D30EU">
           <input type="text" id="captcha-pw" placeholder="输入右图字符" autocomplete="off" maxlength="4" style="flex:1" data-page-node-id="O6w97QbwkK9CBVsEDyFYAv">
           <div class="captcha-box" data-page-node-id="CAPpw01">
             <img id="captcha-pw-img" src="" onclick="loadCaptcha('pw')" title="点击刷新" alt="图形验证码" style="height:42px;border-radius:8px;cursor:pointer;border:1px solid var(--line)" data-page-node-id="qtvv7JJAXFipB1q9zb0q2V">
@@ -1932,6 +1930,12 @@
     <!-- 放大层里保留原生控件（播放/进度/音量/原声）；全屏按钮已隐藏（只全屏 video 会丢框），
          想真全屏就**双击画面**（对容器请求全屏，检测框照样在） -->
   </div>
+</div>
+
+<!-- ==================== 头像查看大图（轻量灯箱，独立于检测图的 lightbox） ==================== -->
+<div id="avatar-lightbox" onclick="closeAvatarLightbox()" style="position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:100000;display:none;align-items:center;justify-content:center;cursor:zoom-out" data-page-node-id="AvLb001">
+  <span onclick="closeAvatarLightbox()" style="position:absolute;top:20px;right:30px;font-size:36px;color:#fff;cursor:pointer;line-height:1;z-index:2" data-page-node-id="AvLb002">×</span>
+  <img id="avatar-lightbox-img" src="" alt="头像大图" style="max-width:80vw;max-height:80vh;border-radius:16px;box-shadow:0 12px 48px rgba(0,0,0,.6);cursor:default" data-page-node-id="AvLb003">
 </div>
 
 <!-- ==================== 抽屉：检测记录详情 ==================== -->

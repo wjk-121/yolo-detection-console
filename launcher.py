@@ -109,7 +109,9 @@ def python_info():
 # REQUIRED_FILES：缺一个就无法正常启动或页面残缺的核心文件。
 # REQUIRED_DIRS：必须存在且非空的目录（前端三件套 + 后端）。
 # WARN_IF_EMPTY_DIRS：目录必须在，但空了只警告不阻断（开发时可手动清空做测试）。
-# 故意不查 datasets/reports/runs/pretrained_models —— 它们本来就可能为空。
+# 故意不查 datasets/reports/runs/pretrained_models/uploads —— 它们本来就可能为空。
+# 例如 uploads/avatars（用户头像）没人上传时就是空目录，但若整个应用跑不起来，
+# 真正的元凶 app.py/js/css/index.html 都在上面的 REQUIRED 清单里，会被抓到。
 REQUIRED_FILES = (
     "launcher.py",
     "console_ui.py",

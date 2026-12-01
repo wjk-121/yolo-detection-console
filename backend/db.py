@@ -594,6 +594,11 @@ def _migrate():
             cur.execute("ALTER TABLE users ADD COLUMN last_seen DATETIME NULL")
         except Exception as e:
             logger.debug("迁移兼容（列/表已存在或旧库不支持）: %s", e)
+        # 用户头像：/uploads/avatars/... URL，空串表示未上传（回退显示用户名首字）
+        try:
+            cur.execute("ALTER TABLE users ADD COLUMN avatar_url VARCHAR(255) NOT NULL DEFAULT ''")
+        except Exception as e:
+            logger.debug("迁移兼容（列/表已存在或旧库不支持）: %s", e)
         # 机械臂去姿态行程偏好（按用户区分：1=经原点过渡 0=直达）
         # 独立 try 块：避免与上一段共用 try 时被已有列的失败连带跳过
         try:
@@ -734,6 +739,10 @@ def _migrate():
             cur.execute("ALTER TABLE users ADD COLUMN phone VARCHAR(11) NULL UNIQUE")
             cur.execute("ALTER TABLE users ADD COLUMN bark_key VARCHAR(128) NULL")
             # 反馈表
+            # admin_read_at / user_read_at：双方「已读到最后一条」的时间戳，用来算
+            # 列表上的「新回复 / 新补充」红标。管理员打开详情写 admin_read_at，
+            # 用户打开写 user_read_at；任一方回复时清掉对方的已读时间，对方就会看到红标。
+            # 发送回复 / 标记已读两个接口都要 UPDATE 这两列，缺列会直接 500。
             cur.execute("""
                 CREATE TABLE IF NOT EXISTS feedbacks (
                     id INT AUTO_INCREMENT PRIMARY KEY,
@@ -747,6 +756,8 @@ def _migrate():
                     reply TEXT,
                     replied_by VARCHAR(64),
                     replied_at DATETIME NULL,
+                    admin_read_at DATETIME NULL,
+                    user_read_at DATETIME NULL,
                     notify_admin TINYINT DEFAULT 0,
                     notify_user TINYINT DEFAULT 0,
                     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -776,6 +787,16 @@ def _migrate():
                     UNIQUE KEY uk_module_user (module_name, user_id)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
             """)
+        except Exception as e:
+            logger.debug("迁移兼容（列/表已存在或旧库不支持）: %s", e)
+        # 反馈表「已读时间」两列：老库（1.0.12 及更早）建表时漏了，但发送回复/标记已读
+        # 两个接口都要 UPDATE 它们，缺列会 500。各自独立 try，列已存在时静默跳过。
+        try:
+            cur.execute("ALTER TABLE feedbacks ADD COLUMN admin_read_at DATETIME NULL")
+        except Exception as e:
+            logger.debug("迁移兼容（列/表已存在或旧库不支持）: %s", e)
+        try:
+            cur.execute("ALTER TABLE feedbacks ADD COLUMN user_read_at DATETIME NULL")
         except Exception as e:
             logger.debug("迁移兼容（列/表已存在或旧库不支持）: %s", e)
         # 文章表 updated_at

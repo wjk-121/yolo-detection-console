@@ -127,8 +127,9 @@ def _csrf_same_origin_guard():
 # ===== 用户名规则（D-32）=====
 # 前端提示写的是「3-20 位，字母/数字/下划线」，但后端以前只校验长度，
 # 「张三」「a b」都能注册成功。这里用同一条正则兜住注册/改用户名两处。
-USERNAME_RE = re.compile(r"^[A-Za-z0-9_]{3,20}$")
-USERNAME_RULE_MSG = "用户名只能包含字母、数字、下划线，3-20 位"
+# 用户名：允许中文 / 字母 / 数字 / 下划线，2-20 位（中文 2 字起，英文 2 字母也放行）
+USERNAME_RE = re.compile(r"^[\u4e00-\u9fa5A-Za-z0-9_]{2,20}$")
+USERNAME_RULE_MSG = "用户名只能包含中文、字母、数字、下划线，2-20 位"
 
 
 # ===== 上传文件真实类型校验（S-4）=====
@@ -190,14 +191,17 @@ class CNJSONProvider(DefaultJSONProvider):
         return super().default(o)
 app.json = CNJSONProvider(app)
 
-# 静态目录：uploads/images 原图、uploads/videos 原视频、uploads/boxes 框数据、uploads/feedback 反馈图
+# 静态目录：uploads/images 原图、uploads/videos 原视频、uploads/boxes 框数据、uploads/feedback 反馈图、uploads/avatars 用户头像
 # （旧的 uploads/results/{images,videos} 已合并为 uploads/boxes —— 磁盘上不再保存任何带框文件）
 # 下载临时目录（不提供静态访问，只给 send_file 用）
 os.makedirs(UPLOAD_TMP, exist_ok=True)
+AVATAR_DIR = os.path.join(UPLOAD_DIR, "avatars")
+AVATAR_MAX_MB = 2          # 头像单图上限 2MB（够清晰，又防大图拖慢页面）
 for sub, url, d in [("images", "/uploads/images", UPLOAD_IMAGES),
                     ("videos", "/uploads/videos", UPLOAD_VIDEOS),
                     ("boxes", "/uploads/boxes", UPLOAD_BOXES),
-                    ("feedback", "/uploads/feedback", os.path.join(UPLOAD_DIR, "feedback"))]:
+                    ("feedback", "/uploads/feedback", os.path.join(UPLOAD_DIR, "feedback")),
+                    ("avatars", "/uploads/avatars", AVATAR_DIR)]:
     os.makedirs(d, exist_ok=True)
     app.add_url_rule(
         f"{url}/<path:filename>",
@@ -624,7 +628,8 @@ def _paging():
 
 def _user_dict(row):
     return {"id": row["id"], "username": row["username"], "role": row["role"],
-            "user_code": row.get("user_code", ""), "phone": row.get("phone", "") or ""}
+            "user_code": row.get("user_code", ""), "phone": row.get("phone", "") or "",
+            "avatar_url": row.get("avatar_url", "") or ""}
 
 
 def _gen_user_code(conn):
@@ -947,7 +952,7 @@ def me():
     conn = db.get_db()
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT id, username, role, created_at, user_code, phone, status, bark_key FROM users WHERE id=%s",
+            cur.execute("SELECT id, username, role, created_at, user_code, phone, status, bark_key, avatar_url FROM users WHERE id=%s",
                         (session["user_id"],))
             row = cur.fetchone()
     finally:
@@ -959,6 +964,49 @@ def me():
     row["bark_key"] = _mask_bark_key(real)
     row["has_bark"] = bool(real)
     return jsonify({"ok": True, "user": row})
+
+
+@app.post("/api/avatar")
+@login_required
+def upload_avatar():
+    """上传/更换用户头像：按 uid 覆盖同名文件，返回带时间戳破缓存的 URL。"""
+    if "file" not in request.files:
+        return jsonify({"ok": False, "msg": "无文件"}), 400
+    f = request.files["file"]
+    if not f.filename:
+        return jsonify({"ok": False, "msg": "未选择文件"}), 400
+    ext = os.path.splitext(f.filename)[1].lower()
+    if ext not in (".jpg", ".jpeg", ".png", ".gif", ".webp"):
+        return jsonify({"ok": False, "msg": "仅支持 jpg/png/gif/webp"}), 400
+    bad = _check_upload_kind(f, "image")
+    if bad:
+        return jsonify({"ok": False, "msg": bad}), 400
+    data = f.read()
+    if len(data) > AVATAR_MAX_MB * 1024 * 1024:
+        return jsonify({"ok": False, "msg": "头像过大，不能超过 %d MB" % AVATAR_MAX_MB}), 400
+
+    uid = session["user_id"]
+    os.makedirs(AVATAR_DIR, exist_ok=True)
+    # 按 uid 固定名：换新图直接覆盖，磁盘上每人最多一张（同名不同扩展名的旧图一并清掉）
+    for old in os.listdir(AVATAR_DIR):
+        if old.startswith("u%d." % uid):
+            try:
+                os.remove(os.path.join(AVATAR_DIR, old))
+            except OSError:
+                pass
+    fname = "u%d%s" % (uid, ext)
+    with open(os.path.join(AVATAR_DIR, fname), "wb") as fp:
+        fp.write(data)
+
+    url = "/uploads/avatars/%s?t=%d" % (fname, int(time.time()))
+    conn = db.get_db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("UPDATE users SET avatar_url=%s WHERE id=%s", (url, uid))
+        conn.commit()
+    finally:
+        conn.close()
+    return jsonify({"ok": True, "avatar_url": url})
 
 
 # ==================== 模型管理 ====================

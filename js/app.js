@@ -361,20 +361,54 @@ function renderSideVersion(){
   if(el) el.textContent = 'YOLO Console · ' + APP_VERSION;
 }
 
+// 统一渲染头像元素：有 avatar_url 显示图片，否则回退用户名首字。
+// 侧栏(.avatar)、顶栏(.topbar-avatar)、个人中心(#profile-avatar) 三处同一口径。
+function _paintAvatar(e, url, initial){
+  if(!e) return;
+  if(url){
+    e.textContent = '';
+    var img = document.createElement('img');
+    img.className = 'avatar-img';
+    img.src = url;
+    img.alt = '';
+    // 有头像图时点一下看大图：stopPropagation 防止顶栏头像把点击冒泡到"进个人中心"
+    img.title = '点击查看大图';
+    img.style.cursor = 'zoom-in';
+    img.onclick = function(ev){ ev.stopPropagation(); openAvatarLightbox(url); };
+    e.appendChild(img);
+  } else {
+    e.textContent = initial;
+  }
+}
+
+// 头像大图灯箱：点任意一处头像（侧栏/顶栏/个人中心）都能放大查看。
+function openAvatarLightbox(url){
+  var box = document.getElementById('avatar-lightbox');
+  var img = document.getElementById('avatar-lightbox-img');
+  if(!box || !img || !url) return;
+  img.src = url;
+  box.style.display = 'flex';
+}
+function closeAvatarLightbox(){
+  var box = document.getElementById('avatar-lightbox');
+  if(box) box.style.display = 'none';
+}
+
 function updateChromeUser(){
   if(!state.currentUser) return;
   var name = state.currentUser.username;
+  var av = state.currentUser.avatar_url || '';
+  var initial = (name || 'A').charAt(0).toUpperCase();
   document.querySelectorAll('.user-name').forEach(function(e){ e.textContent = name; });
   document.querySelectorAll('.role-tag').forEach(function(e){
     e.textContent = state.currentUser.role === 'admin' ? '管理员' : '普通用户';
   });
-  document.querySelectorAll('.avatar').forEach(function(e){ e.textContent = (name||'A').charAt(0).toUpperCase(); });
-  // 顶栏用户名与首字头像（D-46 / D-30）：与侧栏、个人中心共用「用户名首字」，不再一处头像一处 @
-  var _av = (name || 'A').charAt(0).toUpperCase();
-  document.querySelectorAll('.topbar-avatar').forEach(function(e){ e.textContent = _av; });
+  document.querySelectorAll('.avatar').forEach(function(e){ _paintAvatar(e, av, initial); });
+  // 顶栏用户名与头像（D-46 / D-30）：与个人中心共用同一口径，有图优先、无图回退首字
+  document.querySelectorAll('.topbar-avatar').forEach(function(e){ _paintAvatar(e, av, initial); });
   document.querySelectorAll('.topbar-name').forEach(function(e){ e.textContent = name || '—'; });
-  // 个人中心大头像也统一成首字（D-30）：原来这里写死一个「@」，跟侧栏圆形头像对不上
-  document.querySelectorAll('#profile-avatar').forEach(function(e){ e.textContent = _av; });
+  // 个人中心大头像：同样有图优先、无图回退首字
+  document.querySelectorAll('#profile-avatar').forEach(function(e){ _paintAvatar(e, av, initial); });
   var meta = state.currentUser.created_at
     ? '创建时间：' + (state.currentUser.created_at || '').slice(0, 10)
     : '';
@@ -3569,13 +3603,15 @@ function renderModels(){
   }
   grid.innerHTML='';
   if(!MODELS.length){
-    // 发布包只预装 yolo26n.pt；客户删光权重时给明确空态，而不是一片空白
-    var empty=document.createElement('div');
-    empty.style.cssText='grid-column:1/-1;text-align:center;color:var(--text-3);padding:48px 0;font-size:13px';
-    empty.textContent = kw
-      ? ('没有匹配「'+kw+'」的模型')
-      : 'models_lib 里还没有模型，请上传 .pt 权重后点击「刷新」';
-    grid.appendChild(empty);
+    // 统一空态（34px 小图标）。搜不到给「清空搜索」按钮；
+    // 发布包只预装 yolo26n.pt，客户删光权重时明确引导上传，而不是一片空白。
+    var emptyWrap = document.createElement('div');
+    emptyWrap.style.cssText = 'grid-column:1/-1';
+    emptyWrap.appendChild(emptyState(kw ? 'search' : 'box',
+      kw ? ('没有匹配「'+kw+'」的模型，换个关键字试试') : 'models_lib 里还没有模型，请上传 .pt 权重后点击「刷新」',
+      kw ? '清空搜索' : null,
+      kw ? function(){ var i=document.getElementById('model-search'); if(i) i.value=''; renderModels(); } : null));
+    grid.appendChild(emptyWrap);
   }
   MODELS.forEach(function(m){
     var card=document.createElement('div');
@@ -8808,7 +8844,12 @@ function renderPubArticles(){
     return !kw || (a.title||'').toLowerCase().indexOf(kw)>=0;
   });
   if(!rows.length){
-    box.innerHTML = '<div class="empty-box-wrap"><div class="empty-txt">暂无文章内容</div></div>';
+    // 统一空态：搜不到给「清空搜索」按钮，真没文章就说明情况。
+    // 注意这里用 mountEmptyState 而非字符串拼 SVG，图标尺寸和其他页保持一致。
+    mountEmptyState(box, kw ? 'search' : 'doc',
+      kw ? ('没有匹配「'+kw+'」的文章，换个关键字试试') : '暂无文章内容',
+      kw ? '清空搜索' : null,
+      kw ? function(){ var i=document.getElementById('pub-article-search'); if(i) i.value=''; renderPubArticles(); } : null);
     return;
   }
   box.innerHTML = '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px">' +
@@ -8904,7 +8945,8 @@ function loadDashStats(){  api('/api/stats').then(function(res){
     var box = document.getElementById('dash-recent');
     var recs = res.data.recent || [];
     if(!recs.length){
-      box.innerHTML = '<div class="record-item" style="color:var(--text-3)">暂无检测记录</div>';
+      // 工作台「最近检测」空态：统一小图标 + 引导去检测，别再用裸文案挤一行。
+      mountEmptyState(box, 'box', '还没有检测记录，先去做一次检测吧', '去检测', function(){ go('detect'); });
       return;
     }
     box.innerHTML = recs.map(function(r){
@@ -8924,6 +8966,26 @@ function loadDashStats(){  api('/api/stats').then(function(res){
 }
 
 // ==================== 个人中心 ====================
+// 更换头像：前端先挡大小和类型，上传成功后同步 state 并重渲染三处头像。
+function uploadAvatar(input){
+  var f = input.files && input.files[0];
+  if(!f) return;
+  if(f.size > 2 * 1024 * 1024){ toast('头像不能超过 2MB', 'warning'); input.value=''; return; }
+  if(!/^image\/(jpeg|png|gif|webp)$/i.test(f.type)){ toast('仅支持 jpg/png/gif/webp 图片', 'warning'); input.value=''; return; }
+  var fd = new FormData();
+  fd.append('file', f);
+  api('/api/avatar', {method:'POST', body: fd, timeout: 30000}).then(function(res){
+    if(res.data.ok){
+      if(state.currentUser) state.currentUser.avatar_url = res.data.avatar_url;
+      updateChromeUser();
+      toast('头像已更新', 'success');
+    } else {
+      toast(res.data.msg || '上传失败', 'error');
+    }
+  }).catch(function(){ toast('上传失败，请重试', 'error'); });
+  input.value = '';   // 允许再次选同一张图
+}
+
 function loadProfile(){
   api('/api/me').then(function(res){
     if(!res.data.ok) return;
@@ -9144,7 +9206,16 @@ function renderMyFeedback(){
   var fbs = state.myFeedbacks || [];   // 后端已按 类型+关键字+分页 返回当前页
   var list = document.getElementById('my-feedback-list');
   if(!list) return;
-  if(!fbs.length){ list.innerHTML = '<div style="color:var(--text-3);text-align:center;padding:30px;">'+(state.myFbTotal?'没有匹配的反馈':'暂无反馈记录')+'</div>'; return; }
+  if(!fbs.length){
+    // 跟管理端、历史检测一个口径：筛选过就给「重置筛选」按钮，真没数据就引导提交。
+    var filtered = !!(state.myFbKw || state.myFbCat);
+    var host = document.createElement('div');
+    host.appendChild(filtered
+      ? emptyState('search', '没有匹配的反馈，换个条件试试', '重置筛选', resetMyFbFilter)
+      : emptyState('box', '暂无反馈记录，遇到问题可以点上方「提交反馈」'));
+    list.innerHTML = ''; list.appendChild(host);
+    return;
+  }
   list.innerHTML = fbs.map(function(f){
     var st = fbStatusBadge(f.status);
     var hasNewReply = f.has_new_reply;
@@ -9260,10 +9331,11 @@ function deleteMyFeedback(fid){
         state.myFeedbacks = (state.myFeedbacks||[]).filter(function(f){return f.id!==fid;});
         var card = document.querySelector('[data-fb-id="'+fid+'"]');
         if(card) card.remove();
-        // 如果列表空了，显示空状态
+        // 如果列表空了，显示统一空状态（跟 renderMyFeedback 一个口径）
         var list = document.getElementById('my-feedback-list');
         if(list && !state.myFeedbacks.length){
-          list.innerHTML = '<div style="color:var(--text-3);text-align:center;padding:30px;">暂无反馈记录</div>';
+          list.innerHTML = '';
+          list.appendChild(emptyState('box', '暂无反馈记录，遇到问题可以点上方「提交反馈」'));
         }
         state._fbRenderedIds = (state._fbRenderedIds||[]).filter(function(id){return id!==fid;});
       } else toast(res.data.msg || '删除失败', 'error');
@@ -9295,6 +9367,29 @@ function loadAdminFeedback(){
 }
 function adminFbSearch(){ state.adminFbPage = 1; loadAdminFeedback(); }
 function adminFbStatusChange(){ state.adminFbPage = 1; loadAdminFeedback(); }
+// 管理端反馈「重置筛选」：搜索框、状态下拉一起回默认，再重新拉第一页。
+// 跟历史检测页 resetHistoryFilter 一个思路——别只清一半，否则用户以为还有隐藏条件。
+function resetAdminFbFilter(){
+  var kw = document.getElementById('fb-admin-search');
+  if(kw) kw.value = '';
+  var st = document.getElementById('fb-admin-status');
+  if(st) st.value = '';
+  state.adminFbPage = 1;
+  loadAdminFeedback();
+  toast('筛选已重置');
+}
+// 用户端「我的反馈」重置筛选：搜索框 + 类型下拉回默认。
+function resetMyFbFilter(){
+  var kw = document.getElementById('fb-my-search');
+  if(kw) kw.value = '';
+  var cat = document.getElementById('fb-my-category');
+  if(cat) cat.value = '';
+  state.myFbKw = '';
+  state.myFbCat = '';
+  state.myFbPage = 1;
+  loadMyFeedback();
+  toast('筛选已重置');
+}
 function adminFbGoPage(p){
   if(p < 1) p = 1;
   state.adminFbPage = p;
@@ -9314,6 +9409,23 @@ function renderAdminFeedbackPager(){
 function renderAdminFeedback(){
   var rows = (state.allFeedbacks||[]);   // 后端已按 状态+关键字+分页 返回当前页
   var tbody = document.getElementById('admin-feedback-tbody');
+  // 没有任何反馈时给个空状态占位，用项目统一的 emptyState（34px 小图标，
+  // 和历史检测/文章管理一个尺寸），别再用大箱子 SVG 撑得老大。
+  // 筛选过→搜索图标 +「重置筛选」按钮；真的没数据→箱子图标，说明用户提交后会出现。
+  if(!rows.length){
+    var kw = (document.getElementById('fb-admin-search')||{value:''}).value.trim();
+    var st = (document.getElementById('fb-admin-status')||{value:''}).value;
+    var filtered = !!(kw || st);
+    var tdE = document.createElement('td');
+    tdE.colSpan = 8; tdE.style.padding = '0';
+    tdE.appendChild(filtered
+      ? emptyState('search', '没有匹配的反馈，换个条件试试', '重置筛选', resetAdminFbFilter)
+      : emptyState('box', '暂无反馈记录，用户提交后会显示在这里'));
+    var trE = document.createElement('tr'); trE.appendChild(tdE);
+    tbody.innerHTML = ''; tbody.appendChild(trE);
+    renderAdminFeedbackPager();
+    return;
+  }
   tbody.innerHTML = rows.map(function(f){
     var hasNewMsg = f.has_new_msg;
     var newTag = hasNewMsg ? '<span style="margin-left:6px;font-size:11px;background:#3498db;color:#fff;padding:2px 8px;border-radius:10px;font-weight:600;">新补充</span>' : '';
@@ -9401,6 +9513,15 @@ function submitFeedbackReply(fid){
   var notify = document.getElementById('fb-reply-notify').checked;
   var images = state._fbAdminImages || [];
   if(!content && !images.length){ toast('请输入回复内容或上传图片', 'warning'); return; }
+  // 防重复点击：发一次就禁用按钮，等接口回来再恢复，避免连点发出多条回复。
+  // 之前后端报 500 返回的是 HTML，前端 r.json() 解析抛错、又没 catch，
+  // 结果就是「点了发送按钮页面毫无反应」。这里统一兜底给出人话提示。
+  var btn = document.querySelector('#fb-detail-foot .btn-primary');
+  if(btn && btn.disabled) return;
+  if(btn){ btn.disabled = true; btn.textContent = '发送中...'; }
+  function restoreBtn(){
+    if(btn){ btn.disabled = false; btn.textContent = '发送回复'; }
+  }
   api('/api/feedback/'+fid+'/message', {method:'POST', body: JSON.stringify({content:content, images:images, notify:notify, status:status})})
     .then(function(res){
       if(res.data.ok){
@@ -9410,9 +9531,15 @@ function submitFeedbackReply(fid){
         renderFbAdminImgPreview();
         loadFbMessages(fid);
         loadAdminFeedback();
+        restoreBtn();
       } else {
+        restoreBtn();
         toast(res.data.msg || '发送失败', 'error');
       }
+    })
+    .catch(function(e){
+      restoreBtn();
+      toast(humanError(e), 'error');
     });
 }
 
@@ -9903,6 +10030,9 @@ function stopLbVideoBoxes(){
 document.addEventListener('keydown', function(e){
   if(e.key !== 'Escape') return;
   if(e.ctrlKey || e.altKey || e.metaKey) return;
+  // 头像大图层级最高(z 100000)，先响应 ESC
+  var av = document.getElementById('avatar-lightbox');
+  if(av && av.style.display === 'flex'){ closeAvatarLightbox(); return; }
   var lb = document.getElementById('lightbox');
   if(lb && lb.style.display && lb.style.display !== 'none'){ closeLightbox(); return; }
   var cm = document.getElementById('confirm-modal');
@@ -10373,7 +10503,21 @@ function renderTrainJobs(){
   }
 
   if(!jobs.length){
-    listEl.innerHTML='<div class="train-empty">暂无训练任务</div>';
+    // 统一空态：筛过就给「重置筛选」，没筛过且确实没任务就引导去上方表单建一个。
+    var filtered = !!(kw || sf);
+    if(filtered){
+      mountEmptyState(listEl, 'search', '没有符合条件的训练任务，换个条件试试', '重置筛选', function(){
+        var s = document.getElementById('train-search'); if(s) s.value = '';
+        var f = document.getElementById('train-status-filter'); if(f) f.value = '';
+        renderTrainJobs();
+        toast('筛选已重置');
+      });
+    } else {
+      mountEmptyState(listEl, 'box', '还没有训练任务，在上方表单创建一个吧', '去训练', function(){
+        var form = document.getElementById('train-form-card');
+        if(form && form.scrollIntoView) form.scrollIntoView({behavior:'smooth', block:'center'});
+      });
+    }
     return;
   }
 
