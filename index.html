@@ -203,7 +203,8 @@
           <div class="login-extra" data-page-node-id="LGNextra001">
             <label class="login-remember" data-page-node-id="LGNremember01">
               <input type="checkbox" id="remember-name" onchange="rememberLoginName()" data-page-node-id="LGNremember02">
-              <span data-page-node-id="LGNremember03">记住用户名</span>
+              <!-- 假的“记住密码”，实际只记住账号名，密码一律不落 localStorage -->
+              <span data-page-node-id="LGNremember03">记住密码</span>
             </label>
             <a class="login-forgot" onclick="openModal('forgot-help')" data-page-node-id="LGNforgot01">忘记密码？</a>
           </div>
