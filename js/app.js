@@ -8776,7 +8776,12 @@ function renderArticles(){
   if(!rows.length){
     var tdE = document.createElement('td');
     tdE.colSpan = 6; tdE.style.padding = '0';
-    tdE.appendChild(emptyState('doc', '还没有文章，写一篇用于安全宣教吧', '写第一篇文章', function(){ openArticleModal(0); }));
+    // 跟反馈页/历史检测页一个口径：筛选没结果时给「重置筛选」，别让用户误以为一篇都没有。
+    // 只有搜索框有词、或状态下拉不是「全部」，才算筛过；否则就是真没文章，引导去写第一篇。
+    var articleFiltered = !!(kw || st !== 'all');
+    tdE.appendChild(articleFiltered
+      ? emptyState('search', '没有匹配的文章，换个条件试试', '重置筛选', resetArticleFilter)
+      : emptyState('doc', '还没有文章，写一篇用于安全宣教吧', '写第一篇文章', function(){ openArticleModal(0); }));
     var trE = document.createElement('tr'); trE.appendChild(tdE); tbody.appendChild(trE);
   }
   document.getElementById('article-count').textContent = rows.length;
