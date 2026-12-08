@@ -8234,7 +8234,7 @@ function paintPager(el, page, pages, total, goFn, unit){
   unit = unit || '条';
   page  = Math.max(1, page  || 1);
   pages = Math.max(1, pages || 1);
-  // 用户管理 / 文章管理是全量前端筛选、只有一页，没有真正翻页函数：
+  // 用户管理 / 公告管理是全量前端筛选、只有一页，没有真正翻页函数：
   // goFn 传空时两个按钮恒禁用且不绑 onclick，只保留统一的分页器视觉口径。
   var prevOff = page <= 1  || !goFn;
   var nextOff = page >= pages || !goFn;
@@ -8726,7 +8726,7 @@ function renderUsers(){
       '<td>'+(u.id===state.currentUser.id ? '<span style="color:var(--text-3)">（本人）</span>' : '<span class="op-link" onclick="openEditUserModal('+u.id+')">编辑</span>')+'</td>';
     tbody.appendChild(tr);
   });
-  // 空态占位：和检测历史/文章管理一个口径。
+  // 空态占位：和检测历史/公告管理一个口径。
   // 筛过（搜索词或角色不是全部）→ 搜索图标 +「重置筛选」；没筛过 → 引导新增用户。
   // 不加的话 0 条时 tbody 是空的，只剩表头 +「共 0 条」，一大片空白像坏了。
   if(!rows.length){
@@ -8805,7 +8805,7 @@ function deleteSelectedUsers(){
   });
 }
 
-// ==================== 文章管理（后台） ====================
+// ==================== 公告管理（后台） ====================
 state.articles = [];
 state.articlesEditing = false;
 state.articlesCheckedIds = {};
@@ -9547,7 +9547,7 @@ function renderAdminFeedback(){
   var rows = (state.allFeedbacks||[]);   // 后端已按 状态+关键字+分页 返回当前页
   var tbody = document.getElementById('admin-feedback-tbody');
   // 没有任何反馈时给个空状态占位，用项目统一的 emptyState（34px 小图标，
-  // 和历史检测/文章管理一个尺寸），别再用大箱子 SVG 撑得老大。
+  // 和历史检测/公告管理一个尺寸），别再用大箱子 SVG 撑得老大。
   // 筛选过→搜索图标 +「重置筛选」按钮；真的没数据→箱子图标，说明用户提交后会出现。
   if(!rows.length){
     var kw = (document.getElementById('fb-admin-search')||{value:''}).value.trim();

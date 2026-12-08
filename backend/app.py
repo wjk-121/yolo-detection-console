@@ -3964,7 +3964,7 @@ def batch_delete_users():
         conn.close()
 
 
-# ==================== 文章管理 ====================
+# ==================== 公告管理 ====================
 @app.get("/api/articles")
 @admin_required
 def list_articles_admin():

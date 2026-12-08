@@ -610,7 +610,7 @@ body.has-conn-banner .toast{top:68px}
 }
 
 /* 移动端：所有数据表统一只保留「名称 / 关键状态 / 操作」三列（D-11）
-   以前只对 #view-history 生效，用户管理（9 列）、反馈管理（8 列）、文章管理（6 列）
+   以前只对 #view-history 生效，用户管理（9 列）、反馈管理（8 列）、公告管理（6 列）
    在手机上会横向溢出，操作列被挤出屏幕点不到。 */
 @media (max-width:768px){
   table.data .hide-mobile{display:none !important}
@@ -1082,7 +1082,7 @@ input[type="range"]:disabled::-moz-range-thumb{background:#888;cursor:not-allowe
 .md-body tr:hover td{background:rgba(255,255,255,.02)}
 .md-body hr{border:none;border-top:1px solid var(--line);margin:18px 0}
 
-/* ===== 知识文章：通栏列表（公告/知识库风格）=====
+/* ===== 系统公告：通栏列表（公告/知识库风格）=====
    设计口径：靠「边框分隔 + 字重字号层级 + 图标点缀」建立质感，不堆渐变、不堆阴影。
    卡片改成纵向 flex：统计条 → 列表 → 分页器，分页器贴底不悬空。 */
 /* 顶部留 20px 间距：和 page-panel / filter-bar 之间的口径一致，避免筛选栏和列表卡片贴在一起 */
