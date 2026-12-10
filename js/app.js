@@ -861,6 +861,22 @@ function escHtml(v){
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
+// ===== 统一用户标识（单一数据源展示层）=====
+// 所有显示用户名的地方都走这个函数，生成一致的 HTML：
+//   用户名（8位编号）  —— 编号 user_code 恒定不变，用来溯源（万一用户名改过）
+//   用户已删时：名字加删除线 + 灰色 + 「用户已注销」小标签（后端 user_deleted 标志驱动）
+// 参数：name=当前名(后端 JOIN users 取的实时名) / code=user_code / deleted=是否已注销
+// 文案口径：全站统一用「用户已注销」表示这个账号不再存在（比「已删除」更委婉、也更准确）。
+function userLabel(name, code, deleted){
+  var nm = escHtml(name || '未知用户');
+  var html = '<span class="user-label'+(deleted?' is-deleted':'')+'"'+
+    (deleted?' title="该用户账号已注销，显示的是历史记录"':'')+'>'+nm+'</span>';
+  // 8 位编号：唯一且不变，审计溯源靠它
+  if(code) html += '<span class="user-code">（'+escHtml(code)+'）</span>';
+  // 已注销：加一个小标签，提示这是历史快照名
+  if(deleted) html += '<span class="user-deleted-tag">用户已注销</span>';
+  return html;
+}
 // ===== 重置结果区（开始新检测前调用，避免上次残留） =====
 function showArchiveTag(on){
   var tag = document.querySelector('#detect-result .archive-tag');
@@ -1316,7 +1332,7 @@ function _hbBanner(show){
   document.body.classList.toggle('has-conn-banner', !!show);
   if(show){
     var tx = document.getElementById('conn-banner-txt');
-    if(tx) tx.textContent = '与后端失去连接，正在自动重试…（请确认后端程序是否还在运行）';
+    if(tx) tx.textContent = '与后端失去连接，正在自动重试…（请检查网络状态）';
   }
 }
 function _hbBeat(){
@@ -3771,18 +3787,40 @@ function loadHistory(){
   var _co = document.getElementById('btn-cleanup-orphans');
   if(_co) _co.style.display = (state.currentUser && state.currentUser.role === 'admin') ? '' : 'none';
   var sel = document.getElementById('history-user-filter');
-  if(sel && sel.options.length <= 1){
+  // 每次进历史页都重新拉一次用户列表，不再"只加载一次"。
+  // 原因：以前下拉框缓存了第一次的名字，改名后这里的文字还是旧的、也选不到新名，
+  // 于是只能用旧名筛，而后端改成按编号筛之后就对不上了 → 筛不出数据。
+  // 现在每次刷新，显示的名字永远是最新的，筛选依据却是不变的编号。
+  // 只有管理员才拉这个列表：普通用户本来就把筛选框隐藏了，且该接口是管理员专属，
+  // 让他们发请求只会拿到 403，白白浪费一次网络调用。
+  if(sel && state.currentUser && state.currentUser.role === 'admin'){
     api('/api/usernames').then(function(res){
       if(res.data.ok){
-        var cur = sel.value;
+        var cur = sel.value || 'all';   // 记住用户当前选中的编号，重建选项后恢复，避免筛选被悄悄重置
         sel.innerHTML = '<option value="all">全部用户</option>';
         (res.data.users||[]).forEach(function(u){
           var opt = document.createElement('option');
-          opt.value = u;
-          opt.textContent = u;
+          opt.value = u.code;       // value 用不变的用户编号：这才是真正传给后端筛选的依据
+          opt.textContent = u.name; // 显示用当前用户名：改名后这里会自动变成新名字
           sel.appendChild(opt);
         });
-        sel.value = cur;
+        // 「已注销用户」：只有当库里真有"用户被注销、记录还在"的数据时才加这一项。
+        // value 仍用 __deleted__ 这个特殊标记（带下划线，不会跟 8 位数字编号撞车）——
+        // 这是和后端约定的内部筛选值，不用跟着文案改；后端认出它就筛关联用户已不存在的记录。
+        if(res.data.has_deleted){
+          var delOpt = document.createElement('option');
+          delOpt.value = '__deleted__';
+          delOpt.textContent = '已注销用户';
+          sel.appendChild(delOpt);
+        }
+        // 原来的选中值（编号）刷新后依然存在，直接填回去；
+        // 若该用户已被删除、编号不在新列表里，显式落回"全部用户"。
+        //（不能直接赋值了事：浏览器遇到不存在的 value 会把下拉框变成空白，用户还得手动选回来）
+        if(cur === 'all' || Array.prototype.some.call(sel.options, function(o){ return o.value === cur; })){
+          sel.value = cur;
+        } else {
+          sel.value = 'all';
+        }
       }
     });
   }
@@ -3918,10 +3956,32 @@ function renderHistory(){
     for(var k in r.stats){ statParts.push(k+': '+r.stats[k]); }
     var tr=document.createElement('tr');
     var dis = state.historyEditing ? '' : 'disabled';
+    // 文件名：完整值放 title 供鼠标悬停查看，单元格里用 CSS 截断显示，避免长串哈希撑宽表格
+    var fname = r.image_name || '(视频)';
+    // 已注销用户的标记放在「用户编号」列：
+    //   用户名那格保留名字 + 删除线 + 灰色（用 is-deleted 类，和文章/反馈页观感一致），
+    //   但不再带标签，所以那格只有一行文字，不会被撑高；
+    //   编号列本来是空着的「—」，正好用「用户已注销」标签填上，两全其美。
+    // 注意不能直接用全局 userLabel()——它会在用户名后面也加一个标签，就重复了；
+    // 所以这里在历史页局部自己拼这两格，其它页面仍走各自的 userLabel。
+    var userCellHtml;
+    if(r.user_deleted){
+      // 已注销：名字带删除线 + 压暗（is-deleted 自带这两个样式），但不带标签
+      userCellHtml = '<span class="user-label is-deleted" title="该用户账号已注销，显示的是历史记录">'+
+        escHtml(r.username || '未知用户')+'</span>';
+    }else{
+      // 正常用户：沿用统一函数，传空编号避免和编号列重复
+      userCellHtml = userLabel(r.username, '', false);
+    }
+    // 编号列：已注销用户显示「用户已注销」标签（顶掉原来的「—」占位）；正常用户仍是 8 位编号
+    var codeCellHtml = r.user_deleted
+      ? '<span class="user-deleted-tag" title="该用户账号已注销，无用户编号">用户已注销</span>'
+      : (r.user_code ? escHtml(r.user_code) : '—');
     tr.innerHTML =
       '<td class="cb-col"><input type="checkbox" class="history-cb" value="'+r.id+'"'+(state.historyCheckedIds[r.id]?' checked':'')+' '+dis+' onchange="onHistoryCBClick('+r.id+', this.checked)"></td>'+
-      '<td>'+(r.image_name||'(视频)').slice(0,40)+'</td>'+
-      '<td class="hide-mobile">'+r.username+'</td>'+
+      '<td><span class="file-name-cell" title="'+escHtml(fname)+'">'+escHtml(fname)+'</span></td>'+
+      '<td class="hide-mobile">'+userCellHtml+'</td>'+
+      '<td class="hide-mobile user-code-cell">'+codeCellHtml+'</td>'+
       '<td class="hide-mobile">'+r.conclusion+'</td>'+
       '<td class="hide-mobile">'+statParts.join(', ')+'</td>'+
       '<td class="hide-mobile">'+r.created_at+'</td>'+
@@ -3938,7 +3998,7 @@ function renderHistory(){
       ((document.getElementById('history-user-filter') || {}).value || 'all') !== 'all' ||
       !!_dF || !!_dT || (_clsF !== 'all');
     var td = document.createElement('td');
-    td.colSpan = 7;
+    td.colSpan = 8;   // 表格现在是 8 列（新增了「用户编号」列），空态要横跨全部
     td.style.padding = '0';
     td.appendChild(filtered
       ? emptyState('search', '没有符合条件的记录，换个关键字或重置筛选试试', '重置筛选', resetHistoryFilter)
@@ -7894,8 +7954,34 @@ document.getElementById('prompt-ok').onclick=function(){
 document.getElementById('prompt-input').addEventListener('keydown',function(e){
   if(e.key==='Enter') document.getElementById('prompt-ok').click();
 });
+// ==================== 详情抽屉：取数入口 + 纯渲染，两段分开 ====================
+// 背景（修 bug）：以前点「最近检测」卡片和点历史页「详情」都调 openDetail(id)，
+//   而 openDetail 只会从 state.records（历史页当前那一页的 20 条）里按 id 找记录，
+//   找不到就直接 return——工作台卡片的 id 常常不在历史页当前页里，于是出现「点了没反应」，
+//   而且跟用户上次翻到历史页第几页有关，所以时好时坏。
+// 现在拆成两段：openDetail 负责「拿到这条完整记录」，renderDetailDrawer 负责「把记录画进抽屉」。
+//   历史页点详情：本地 state.records 里就有，直接渲染，保持原来的速度。
+//   工作台点卡片：本地没有，按 id 调后端新接口 /api/record/<id>/detail 取完整数据再渲染。
 function openDetail(rid){
-  var r = (state.records||[]).find(function(x){return x.id===rid});
+  // 先找本地缓存（历史页刚加载过的数据），命中就走快速路径，不发请求。
+  var r = (state.records||[]).find(function(x){return String(x.id)===String(rid)});
+  if(r){ renderDetailDrawer(r); return; }
+  // 本地没有（典型场景：工作台「最近检测」卡片）→ 按 id 去后端取一条完整记录。
+  // 注意这里的字段必须和历史页一致（boxes/stats/图片视频地址都带齐），否则抽屉会打开成残的。
+  api('/api/record/' + rid + '/detail').then(function(res){
+    if(!res.data.ok || !res.data.record){
+      toast((res.data && res.data.msg) || '这条记录已不存在或无权查看', 'warning');
+      return;
+    }
+    renderDetailDrawer(res.data.record);
+  }).catch(function(){
+    // 取数失败（网络断 / 超时）也要给提示，别让用户以为又是「点了没反应」。
+    toast('详情加载失败，请稍后重试', 'warning');
+  });
+}
+// 纯渲染：把一条完整记录画进详情抽屉。不查数据、不依赖 state.records，
+// 所以不管是历史页点开还是工作台点开，走的都是同一套渲染逻辑，显示完全一致。
+function renderDetailDrawer(r){
   if(!r) return;
   document.getElementById('detail-time').textContent = '检测时间：' + r.created_at;
   document.getElementById('detail-filename').textContent = r.image_name || '(视频)';
@@ -8990,7 +9076,7 @@ function renderPubArticles(){
         '</div>' +
         '<div class="article-row-meta">' +
           '<span class="article-row-cat">'+escHtml(cat2)+'</span>' +
-          '<span class="article-row-author">'+escHtml(a.author||'系统')+'</span>' +
+          '<span class="article-row-author">'+userLabel(a.author||'系统', a.author_code, a.author_deleted)+'</span>' +
           '<time class="article-row-date">'+escHtml(a.created_at||'')+'</time>' +
         '</div>' +
         '<span class="article-row-arrow">›</span>' +
@@ -9007,7 +9093,9 @@ function openArticleDetail(id){
     if(!res.data.ok){ toast(res.data.msg||'加载失败', 'error'); return; }
     var a = res.data.article;
     document.getElementById('ad-title').textContent = a.title;
-    document.getElementById('ad-meta').textContent = (a.category||'综合')+' · '+(a.author||'系统')+' · '+(a.created_at||'');
+    // 作者带 user_code（溯源）；已注销追加文字标记（这里是纯文本行，不能用 HTML 标签）
+    var _authorTxt = (a.author||'系统') + (a.author_code ? '（'+a.author_code+'）' : '') + (a.author_deleted ? '［用户已注销］' : '');
+    document.getElementById('ad-meta').textContent = (a.category||'综合')+' · '+_authorTxt+' · '+(a.created_at||'');
     // 正文走统一的 Markdown 渲染（跟编辑预览同一函数），标题/表格/加粗/引用都能正常显示
     var body = document.getElementById('ad-body');
     body.innerHTML = renderMarkdown(a.content || a.summary || '（暂无正文）');
@@ -9103,9 +9191,19 @@ function loadDashStats(){  api('/api/stats').then(function(res){
         cls += ' record-clickable';
         attr = ' onclick="openDetail(' + r.id + ')" title="点击查看这条记录的详情"';
       }
+      // 检测文件名：完整值放 title 供悬停查看，单元格用 CSS 截断，长串哈希不撑破卡片
+      var fname = r.image_name || '(视频)';
+      // 检测人：和历史页同一套 userLabel——实时新名 + 编号 + 已删号标记。
+      // 后端这份 recent 已经 JOIN users 带回了 username/user_code/user_deleted。
+      var who = userLabel(r.username, r.user_code, r.user_deleted);
       return '<div class="' + cls + '"' + attr + '>'+
-        '<div class="record-time">'+r.created_at+'</div>'+
-        '<div class="record-name">'+(r.image_name||'(视频)')+'</div>'+
+        // 右侧元信息块：时间 + 检测人一起绝对定位到右上角，不占卡片高度。
+        // 这样左侧只剩「文件名 / 结论」两行，卡片比原来三行矮一截。
+        '<div class="record-meta">'+
+          '<div class="record-time">'+r.created_at+'</div>'+
+          '<div class="record-user">'+who+'</div>'+
+        '</div>'+
+        '<div class="record-name" title="'+escHtml(fname)+'"><span class="record-name-cell">'+escHtml(fname)+'</span></div>'+
         '<div class="record-concl">'+(r.conclusion||'')+'</div></div>';
     }).join('');
   });
@@ -9132,6 +9230,19 @@ function uploadAvatar(input){
   input.value = '';   // 允许再次选同一张图
 }
 
+// ===== 单一数据源：重新拉取并刷新当前用户信息 =====
+// 改名 / 改手机号成功后调用：从后端 /api/me 拿最新数据，覆盖内存里的 state.currentUser，
+// 再统一刷新顶栏头像昵称、侧栏、个人中心三个地方。
+// 好处：将来 users 表加了 QQ / 邮箱 / 性别等新字段，只要 /api/me 返回，这里会自动带上，
+// 不用再在每个修改接口的成功回调里手工改一堆 DOM（以前就是这样漏的）。
+function reloadCurrentUser(){
+  api('/api/me').then(function(res){
+    if(!res.data.ok) return;
+    state.currentUser = res.data.user;
+    updateChromeUser();     // 顶栏 + 侧栏的昵称/头像
+    loadProfile();          // 个人中心页各字段
+  });
+}
 function loadProfile(){
   api('/api/me').then(function(res){
     if(!res.data.ok) return;
@@ -9300,7 +9411,8 @@ function fbMsgBubble(m){
     return '<img src="'+u+'" onclick="previewImg(this.src)" style="width:70px;height:70px;object-fit:cover;border-radius:6px;cursor:pointer;border:1px solid var(--line);">';
   }).join('') + '</div>' : '';
   var roleLabel = m.sender === 'admin' ? '管理员' : '用户';
-  var label = roleLabel + ' · ' + (m.sender_name || '未知') + (m.sender_code ? '（'+m.sender_code+'）' : '');
+  // 发送人统一走 userLabel：代码里已有 sender_code，删号时后端给 sender_deleted 标志。
+  var label = roleLabel + ' · ' + userLabel(m.sender_name, m.sender_code, m.sender_deleted);
   return '<div style="display:flex;justify-content:'+(isMe?'flex-end':'flex-start')+';margin:10px 0;">' +
     '<div style="max-width:80%;padding:10px 14px;border-radius:12px;background:'+(isMe?'var(--accent,#d4a05c)':'var(--card)')+';color:'+(isMe?'#fff':'var(--text-1)')+';">' +
     '<div style="font-size:11px;opacity:.7;margin-bottom:3px;">'+label+' · '+m.created_at+'</div>' +
@@ -9567,7 +9679,8 @@ function renderAdminFeedback(){
     var hasNewMsg = f.has_new_msg;
     var newTag = hasNewMsg ? '<span style="margin-left:6px;font-size:11px;background:#3498db;color:#fff;padding:2px 8px;border-radius:10px;font-weight:600;">新补充</span>' : '';
     return '<tr data-fid="'+f.id+'">' +
-      '<td>'+f.username+newTag+'</td>' +
+      // 名字列用统一标识（编号已在旁边独立一列，这里 code 传空避免重复）
+      '<td>'+userLabel(f.username, '', f.user_deleted)+newTag+'</td>' +
       '<td class="hide-mobile" style="font-size:13px;color:var(--text-2);">'+(f.user_code||'—')+'</td>' +
       '<td class="hide-mobile" style="font-size:13px;color:var(--text-2);">'+(f.user_phone||'—')+'</td>' +
       '<td class="hide-mobile">'+fbCategoryText(f.category)+'</td>' +
@@ -9586,7 +9699,7 @@ function openFeedbackDetail(fid){
   api('/api/feedback/'+fid+'/read', {method:'POST'});
   state._fbAdminImages = [];
   var body = '<div style="margin-bottom:10px;">' +
-    '<div style="font-size:12px;color:var(--text-3);">提交者：'+f.username+(f.user_code?'（'+f.user_code+'）':'')+' · '+fbCategoryText(f.category)+' · '+f.created_at+'</div>' +
+    '<div style="font-size:12px;color:var(--text-3);">提交者：'+userLabel(f.username, f.user_code, f.user_deleted)+' · '+fbCategoryText(f.category)+' · '+f.created_at+'</div>' +
     '<h4 style="font-size:16px;margin:6px 0;color:var(--text-1);">'+f.title+'</h4>' +
     (f.content ? '<div style="font-size:13px;color:var(--text-2);line-height:1.6;white-space:pre-wrap;">'+f.content+'</div>' : '') +
     fbImgHtml(f.images, 70) +
@@ -9769,10 +9882,8 @@ function changeUsername(){
     .then(function(res){
       if(res.data.ok){
         toast('用户名已更新', 'success');
-        state.currentUser.username = res.data.username;
-        updateChromeUser();
-        document.getElementById('profile-name').textContent = res.data.username;
-        document.getElementById('name-current').value = res.data.username;
+        // 单一数据源：不再手工改当前页 DOM，统一从 /api/me 重拉刷新全站用户显示。
+        reloadCurrentUser();
         document.getElementById('new-username').value = '';
         closeModal('name-modal');
       } else {
@@ -9791,8 +9902,8 @@ function changePhone(){
     .then(function(res){
       if(res.data.ok){
         toast('手机号已更新', 'success');
-        document.getElementById('profile-phone').textContent = res.data.phone;
-        document.getElementById('phone-current').value = res.data.phone;
+        // 单一数据源：统一从 /api/me 重拉（以前漏了 state.currentUser.phone 没更新）。
+        reloadCurrentUser();
         document.getElementById('new-phone').value = '';
         closeModal('phone-modal');
       } else {
@@ -11027,7 +11138,8 @@ function renderTrainDetail(j){
         row('任务名', j.job_name)+
         row('数据集', j.dataset_name)+
         row('基础模型', j.backbone_file)+
-        row('创建人', j.created_by)+
+        // 创建人统一走 userLabel：实时名 + user_code（溯源）+ 已删号样式
+        row('创建人', userLabel(j.created_by, j.creator_code, j.creator_deleted))+
         row('开始时间', j.started_at||j.created_at)+
         row('结束时间', j.finished_at)+
         row('总耗时', fmtDuration(j.elapsed_sec))+

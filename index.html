@@ -1330,11 +1330,13 @@
       <div class="tbl-wrap" data-page-node-id="TyU18PEUSPGu1aLnEG7GHW">
         <table class="data" data-page-node-id="qkGxpzuk28cZMjfiRKZEG9">
           <colgroup id="history-colgroup" data-page-node-id="SCGu5Q3pFjIf3joiFHujGS">
-            <col style="width:4%" data-page-node-id="18DxtwHkXYzRASKFk53ZJH"><col style="width:26%" data-page-node-id="pmHPjMCqLStwTQNri0hpmT"><col style="width:10%" data-page-node-id="UPOACgtblHo7ukBsiLg4gk"><col style="width:20%" data-page-node-id="g9M5e9SC0jeDK2LcVZn97m"><col style="width:14%" data-page-node-id="qJwp9t6Gztu9oJKTCUR384"><col style="width:16%" data-page-node-id="qMAaYblQeOVHOdSHuFxAsN"><col style="width:10%" data-page-node-id="rySZcC38abMQfFSefEzVQ4">
+            <!-- 列宽重新分配：检测文件列从 26% 压到 18%，腾出的空间给结论/统计列 -->
+            <col style="width:4%"><col style="width:18%"><col style="width:10%"><col style="width:9%"><col style="width:20%"><col style="width:14%"><col style="width:16%"><col style="width:9%">
           </colgroup>
           <thead data-page-node-id="5EdlVcjtA5X4LDjevwJYjv"><tr data-page-node-id="SEDrCSUYAvtz6HRYdCrai1">
             <th class="cb-col" data-page-node-id="yBIFG2GFglfxB1ZHF2cGt7"><input type="checkbox" id="history-checkall" onchange="toggleCheckAll(this)" aria-label="全选当前页" data-page-node-id="PqaP964by6GSsRnrB4ehY4"></th>
-            <th class="th-sort" data-sort-key="name" onclick="historySortBy('name')" title="点击按文件名排序" data-page-node-id="vxArrZU8nFGYl4gMBMfHMn">图片名称<span class="sort-ar" aria-hidden="true">↕</span></th><th class="hide-mobile" data-page-node-id="sR2mGLpZXR7QaD9ZqLL9ea">所属用户</th><th class="hide-mobile" data-page-node-id="dfRXAbTjEpeTAvyYRYIFpj">检测结论</th><th class="hide-mobile th-sort" data-sort-key="count" onclick="historySortBy('count')" title="点击按目标数量排序" data-page-node-id="GcB8SJNpQ9sPw5jhynzBgs">统计信息<span class="sort-ar" aria-hidden="true">↕</span></th><th class="hide-mobile th-sort" data-sort-key="time" onclick="historySortBy('time')" title="点击按检测时间排序" data-page-node-id="u846DRjIj96lIg95CgHLi6">检测时间<span class="sort-ar" aria-hidden="true">↕</span></th><th data-page-node-id="Wg7Y7IJp5xs49uCMc6K5A8">操作</th>
+            <!-- 表头从 7 列变 8 列：新增「用户编号」列。文件名改叫「检测文件」，更准确（图片/视频通用） -->
+            <th class="th-sort" data-sort-key="name" onclick="historySortBy('name')" title="点击按文件名排序" data-page-node-id="vxArrZU8nFGYl4gMBMfHMn">检测文件<span class="sort-ar" aria-hidden="true">↕</span></th><th class="hide-mobile" data-page-node-id="sR2mGLpZXR7QaD9ZqLL9ea">所属用户</th><th class="hide-mobile" data-page-node-id="hist-code-col">用户编号</th><th class="hide-mobile" data-page-node-id="dfRXAbTjEpeTAvyYRYIFpj">检测结论</th><th class="hide-mobile th-sort" data-sort-key="count" onclick="historySortBy('count')" title="点击按目标数量排序" data-page-node-id="GcB8SJNpQ9sPw5jhynzBgs">统计信息<span class="sort-ar" aria-hidden="true">↕</span></th><th class="hide-mobile th-sort" data-sort-key="time" onclick="historySortBy('time')" title="点击按检测时间排序" data-page-node-id="u846DRjIj96lIg95CgHLi6">检测时间<span class="sort-ar" aria-hidden="true">↕</span></th><th data-page-node-id="Wg7Y7IJp5xs49uCMc6K5A8">操作</th>
           </tr></thead>
           <tbody id="history-tbody" data-page-node-id="AgeixbEtYMWAjaHlMvgSWc">
           </tbody>
@@ -1424,7 +1426,7 @@
           <colgroup id="users-colgroup" data-page-node-id="au6GBikNVXCZQfnMAfTAau"><col style="width:3%" data-page-node-id="xRreBjgzzUhffyg5Bn6Y31"><col style="width:11%" data-page-node-id="GctFHpYSZjKcgfbDd7U2r3"><col style="width:11%" data-page-node-id="F3qUpnzJHCoIl8h0G0m0AP"><col style="width:9%" data-page-node-id="qhGEF1mZsGWJ9gXOe0N2uQ"><col style="width:7%" data-page-node-id="WvXN0uiOyw6OAQw4XXjqvp"><col style="width:9%" data-page-node-id="hIBEtsVmy6qa3ICvm9KRmP"><col style="width:24%" data-page-node-id="UMF2Fnk3B5o9pe5EAmlwO0"><col style="width:15%" data-page-node-id="qhHIhjfECOJ6uDD6C3nPv2"><col style="width:11%" data-page-node-id="CBxL8nwE3Q8A6H8RW5InSk"></colgroup>
           <thead data-page-node-id="Xf56iUIjJ09WDdEpX95eNh"><tr data-page-node-id="NJU90SMBiq7wBpnCytklRs">
             <th class="cb-col" data-page-node-id="oeDkDaf9eoznegOvB4mUrz"><input type="checkbox" id="users-checkall" onchange="toggleCheckAll(this,'.user-cb')" data-page-node-id="69gBjrOw8i94v2INqt5Zsj"></th>
-            <th data-page-node-id="fYbUPCSblAKumWLDc4aURb">用户名</th><th class="hide-mobile" data-page-node-id="jHwTkPLkwNtlEgr2VIm5zB">手机号</th><th class="hide-mobile" data-page-node-id="wkD63bEApt6GCo2SzvktDg">用户ID</th><th class="hide-mobile" data-page-node-id="dBW3UxDmbn7h1NZj8X28z9">角色</th><th data-page-node-id="IFh7G3rRj9PN0Kw5l3O6yU">用户状态</th><th class="hide-mobile" data-page-node-id="DuLuIVFI3tET3x6dDJEhxs">在线时间</th><th class="hide-mobile" data-page-node-id="s4jmY844hdy8qBq3AMCL9g">创建时间</th><th data-page-node-id="oYrsTZytdklVReMgdiSzWA">操作</th>
+            <th data-page-node-id="fYbUPCSblAKumWLDc4aURb">用户名</th><th class="hide-mobile" data-page-node-id="jHwTkPLkwNtlEgr2VIm5zB">手机号</th><th class="hide-mobile" data-page-node-id="wkD63bEApt6GCo2SzvktDg">用户编号</th><th class="hide-mobile" data-page-node-id="dBW3UxDmbn7h1NZj8X28z9">角色</th><th data-page-node-id="IFh7G3rRj9PN0Kw5l3O6yU">用户状态</th><th class="hide-mobile" data-page-node-id="DuLuIVFI3tET3x6dDJEhxs">在线时间</th><th class="hide-mobile" data-page-node-id="s4jmY844hdy8qBq3AMCL9g">创建时间</th><th data-page-node-id="oYrsTZytdklVReMgdiSzWA">操作</th>
           </tr></thead>
           <tbody id="users-tbody" data-page-node-id="yzHcm5xFgqnABmCY8Y70rC">
           </tbody>
@@ -1505,7 +1507,7 @@
               <span id="profile-phone" style="font-family:monospace;font-size:13px;color:var(--text-1);" data-page-node-id="dthViZguprSKu23h2fFSSM">—</span>
             </div>
             <div style="display:flex;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--line);" data-page-node-id="vqFkFpOlDHH1X66l3COOzZ">
-              <span style="color:var(--text-3);font-size:13px;" data-page-node-id="zxRDv8StL8nCDyeTyMVNE6">用户 ID</span>
+              <span style="color:var(--text-3);font-size:13px;" data-page-node-id="zxRDv8StL8nCDyeTyMVNE6">用户编号</span>
               <span id="profile-id" style="font-family:monospace;font-size:13px;color:var(--text-2);" data-page-node-id="qAtnnTRCWkANuQFpXDN4BF">—</span>
             </div>
             <div style="display:flex;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--line);" data-page-node-id="ZjaCmk1Gk8iKwkAPAl1NhN">
@@ -1633,7 +1635,7 @@
             <div style="flex:1;min-width:200px;" data-page-node-id="w4DMNC3f5WtDsaGi7qW4Qv">
               <div style="position:relative;" data-page-node-id="W9MXunHTjWIRTGuXdfu4mj">
                 <span style="position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--text-3);" data-page-node-id="gvyq5v1Z9g3HWnKefSuvmn">🔍</span>
-                <input type="text" id="fb-admin-search" placeholder="搜索标题/用户名/内容/用户ID/手机号..." style="width:100%;padding:9px 12px 9px 34px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--text-1);" oninput="adminFbSearch()" data-page-node-id="9e8VRqlNryQcJTbKkO37sj">
+                <input type="text" id="fb-admin-search" placeholder="搜索标题/用户名/内容/用户编号/手机号..." style="width:100%;padding:9px 12px 9px 34px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--text-1);" oninput="adminFbSearch()" data-page-node-id="9e8VRqlNryQcJTbKkO37sj">
               </div>
             </div>
             <select id="fb-admin-status" onchange="adminFbStatusChange()" style="padding:9px 12px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--text-1);" data-page-node-id="RUIF51nONTEoPdpHnLwyBU">
@@ -1652,7 +1654,7 @@
         <div class="tbl-wrap">
           <table class="data" data-page-node-id="4QUlAga6ySrCHUofKV3F61">
             <thead data-page-node-id="k7OuZ4EfE31uXyoJ2QRsDR"><tr data-page-node-id="873MVxiExFyNDhwyx1n3H6">
-              <th data-page-node-id="0vQsCQkAvAHFujOOPiVEJr">提交者</th><th class="hide-mobile" data-page-node-id="k3YBbpZ0CAUyZYVTA3BCZq">用户ID</th><th class="hide-mobile" data-page-node-id="kEPnz5ZtIyBeGEQCe4HQpl">手机号</th><th class="hide-mobile" data-page-node-id="5aqbvNDnw1jALlssdbFRd2">类型</th><th data-page-node-id="ncwtydeV4XcUo1MGEYIw8J">标题</th><th data-page-node-id="x23PwftGUpE3kvWjJIZXVm">状态</th><th class="hide-mobile" data-page-node-id="5HQKeooNzHz9DExjUoi97y">提交时间</th><th data-page-node-id="cqhcO05IP5SlyK2CpQoyXQ">操作</th>
+              <th data-page-node-id="0vQsCQkAvAHFujOOPiVEJr">提交者</th><th class="hide-mobile" data-page-node-id="k3YBbpZ0CAUyZYVTA3BCZq">用户编号</th><th class="hide-mobile" data-page-node-id="kEPnz5ZtIyBeGEQCe4HQpl">手机号</th><th class="hide-mobile" data-page-node-id="5aqbvNDnw1jALlssdbFRd2">类型</th><th data-page-node-id="ncwtydeV4XcUo1MGEYIw8J">标题</th><th data-page-node-id="x23PwftGUpE3kvWjJIZXVm">状态</th><th class="hide-mobile" data-page-node-id="5HQKeooNzHz9DExjUoi97y">提交时间</th><th data-page-node-id="cqhcO05IP5SlyK2CpQoyXQ">操作</th>
             </tr></thead>
             <tbody id="admin-feedback-tbody" data-page-node-id="DSqrFwC6cufcN48wNryLqG"></tbody>
           </table>

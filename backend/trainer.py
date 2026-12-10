@@ -487,15 +487,24 @@ def _get_job(job_name):
     conn = db.get_db()
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT * FROM training_jobs WHERE job_name=%s", (job_name,))
+            # 同 list_jobs：创建人取 users 实时名，删号回退快照并标记。
+            cur.execute(
+                "SELECT t.*, COALESCE(u.username, t.created_by) AS created_by, "
+                "u.user_code AS creator_code, (u.id IS NULL) AS creator_deleted "
+                "FROM training_jobs t LEFT JOIN users u ON t.created_by_id=u.id "
+                "WHERE t.job_name=%s", (job_name,))
             return cur.fetchone()
     finally:
         conn.close()
 
 
 # ---------------- 训练线程 ----------------
-def start_job(params, username):
-    """创建并启动训练任务。params 为表单 dict。"""
+def start_job(params, username, user_id=None):
+    """创建并启动训练任务。params 为表单 dict。
+
+    user_id：单一数据源用的创建人 ID。写进 created_by_id 列，
+    列表/详情查询时 JOIN users 取实时名字；username 快照名仍照旧存（删号回退用）。
+    """
     with _ACTIVE_LOCK:
         if ACTIVE["job_name"]:
             return None, "有训练任务正在进行，请等待其结束"
@@ -549,10 +558,10 @@ def start_job(params, username):
             cur.execute(
                 "INSERT INTO training_jobs "
                 "(job_name,dataset_name,backbone_file,epochs,batch,imgsz,optimizer,lr0,"
-                "mosaic,degrees,mixup,patience,device,status,total_epochs,created_by,started_at) "
-                "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'running',%s,%s,NOW())",
+                "mosaic,degrees,mixup,patience,device,status,total_epochs,created_by,created_by_id,started_at) "
+                "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'running',%s,%s,%s,NOW())",
                 (job_name, dataset_name, backbone, epochs, batch, imgsz, optimizer, lr0,
-                 mosaic, degrees, mixup, patience, device_choice, epochs, username),
+                 mosaic, degrees, mixup, patience, device_choice, epochs, username, user_id),
             )
         conn.commit()
     finally:
@@ -973,6 +982,9 @@ h3{{color:#cdd5e0;font-size:15px;margin:20px 0 6px;}}
 # ---------------- 列表 / 删除 / 锁定 ----------------
 def _job_to_dict(row):
     d = dict(row)
+    # MySQL 的 (u.id IS NULL) 返回 0/1，转成前端好判断的 bool
+    if "creator_deleted" in d:
+        d["creator_deleted"] = bool(d["creator_deleted"])
     for k in ("lr0", "mosaic", "degrees", "mixup", "best_map50", "final_loss"):
         if d.get(k) is not None:
             d[k] = float(d[k])
@@ -988,7 +1000,15 @@ def list_jobs():
     conn = db.get_db()
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT * FROM training_jobs ORDER BY id DESC")
+            # ===== 单一数据源：创建人显示 users 实时名 =====
+            # created_by 是快照名，改名后会显示旧名；用 created_by_id JOIN users 取当前名。
+            # JOIN 不到（建任务的人已删号）用 COALESCE 回退快照名并标记 created_by_deleted。
+            cur.execute(
+                "SELECT t.*, COALESCE(u.username, t.created_by) AS created_by, "
+                "u.user_code AS creator_code, (u.id IS NULL) AS creator_deleted "
+                "FROM training_jobs t LEFT JOIN users u ON t.created_by_id=u.id "
+                "ORDER BY t.id DESC"
+            )
             rows = cur.fetchall()
     finally:
         conn.close()

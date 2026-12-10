@@ -804,6 +804,33 @@ def _migrate():
             cur.execute("ALTER TABLE articles ADD COLUMN updated_at DATETIME NULL")
         except Exception as e:
             logger.debug("迁移兼容（列/表已存在或旧库不支持）: %s", e)
+        # ===== 单一数据源：给「只存名字文本」的两张表补 user_id 关联 =====
+        # 文章作者 / 训练任务创建人原来只存用户名字符串（author、created_by），
+        # 用户改名后这些地方会一直显示旧名。补一个 *_id 列存用户主键，
+        # 查询时 LEFT JOIN users 取实时名字；历史数据按「名字相同」回填 ID。
+        # 幂等：列已存在时 ALTER 抛异常被静默吞掉，不重复加。
+        try:
+            cur.execute("ALTER TABLE articles ADD COLUMN author_id INT NULL")
+        except Exception as e:
+            logger.debug("迁移兼容（articles.author_id 已存在）: %s", e)
+        try:
+            cur.execute("ALTER TABLE training_jobs ADD COLUMN created_by_id INT NULL")
+        except Exception as e:
+            logger.debug("迁移兼容（training_jobs.created_by_id 已存在）: %s", e)
+        # 历史回填：把老记录里的名字文本换成对应的 users.id。
+        # COALESCE 兜底思路 —— 匹配不到（用户已删/重名历史）就留 NULL，
+        # 查询时 COALESCE(u.username, 快照名) 仍能显示，不会变空白。
+        try:
+            cur.execute(
+                "UPDATE articles a JOIN users u ON a.author=u.username "
+                "SET a.author_id=u.id WHERE a.author_id IS NULL"
+            )
+            cur.execute(
+                "UPDATE training_jobs t JOIN users u ON t.created_by=u.username "
+                "SET t.created_by_id=u.id WHERE t.created_by_id IS NULL"
+            )
+        except Exception as e:
+            logger.debug("迁移兼容（回填 author_id/created_by_id 失败）: %s", e)
         # 检测记录：视频原始上传文件路径（删除记录时连带清理，避免文件残留）
         try:
             cur.execute(

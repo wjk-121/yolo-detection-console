@@ -115,6 +115,26 @@ select.input option{background:var(--card);color:var(--text)}
 .user-name{font-size:15px;font-weight:700}
 .role-tag{display:inline-block;margin-top:3px;font-size:11px;font-weight:600;color:#fff;background:var(--orange);padding:2px 8px;border-radius:5px}
 .user-meta{font-size:12px;color:var(--text-3);margin-top:10px}
+/* ===== 统一用户标识（单一数据源展示层）=====
+   所有显示用户名的地方都套这一套：名字 + 8位编号 + 已删号标记。
+   编号 user_code 恒定不变，用户名改了也能靠它溯源。 */
+.user-label{color:inherit}
+.user-code{color:var(--text-3);font-size:.92em;margin-left:2px}
+/* 已注销号：名字加删除线、压暗，再加一个红色小标签点明"用户已注销"。
+   用 inline 排版，塞进表格单元格 / 气泡 / 详情行都不会撑破布局。 */
+.user-label.is-deleted{color:var(--text-3);text-decoration:line-through;opacity:.75}
+.user-deleted-tag{display:inline-block;margin-left:5px;padding:1px 6px;border-radius:9px;font-size:10px;font-weight:600;
+  color:#e07171;background:rgba(224,113,113,.12);border:1px solid rgba(224,113,113,.28);vertical-align:middle;white-space:nowrap}
+
+/* 检测历史页 · 检测文件列：长文件名（含哈希后缀）默认截断显示，鼠标悬停看完整名。
+   display:inline-block + max-width 是省略号生效的前提，纯 inline 元素上 text-overflow 不起作用。 */
+.file-name-cell{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}
+/* 检测历史页 · 用户编号列：8 位数字用灰色小字弱化，避免喧宾夺主抢了用户名的视觉重点；
+   缺号时用「—」占位，样式一样统一压暗。 */
+.user-code-cell{color:var(--text-3);font-size:.92em;font-variant-numeric:tabular-nums}
+/* 历史页·已删用户的名字：只压暗、不加删除线（标签已挪到「用户编号」列），
+   这样用户名那格就和其它行一样高，不会被标签撑高。沿用 is-deleted 的灰度色值。 */
+.user-label.is-muted{color:var(--text-3);opacity:.75}
 .nav{display:flex;flex-direction:column;gap:4px;margin-top:4px;flex:1;overflow-y:auto;min-height:0;padding-right:4px;padding-bottom:14px;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.18) transparent;
   /* 底部 14px 渐隐：1366×768 下 11 项导航放不下，内滚是对的，但用户看不出「还能往下滚」（D-09）。
      mask 作用在滚动容器的可视区上、不随内容滚动，所以始终贴在底部；
@@ -237,15 +257,25 @@ table.data .op-del:hover{text-decoration:underline}
 .quick-item p{font-size:12.5px;color:var(--text-3)}
 
 /* 最近检测记录列表 */
-.record-item{position:relative;padding:14px 120px 14px 0;border-bottom:1px solid var(--line-soft)}
+.record-item{position:relative;padding:11px 190px 11px 0;border-bottom:1px solid var(--line-soft)}
 /* 最近检测每行可点开详情（D-43） */
 .record-item.record-clickable{cursor:pointer;border-radius:8px;transition:background .15s;padding-left:10px;margin-left:-10px}
 .record-item.record-clickable:hover{background:rgba(201,152,107,.07)}
 .record-item.record-clickable:hover .record-name{color:var(--accent)}
 .record-item:last-child{border-bottom:none}
 .record-name{font-size:14.5px;font-weight:700;color:#f2efe9;margin-bottom:3px;word-break:break-all}
+/* 检测文件名：长串哈希默认截断、悬停看全名（和历史页 .file-name-cell 同口径）。
+   max-width:100% 让它被父级的 padding-right 挤出的可用宽度限制住，省略号才生效。 */
+.record-name-cell{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}
+/* 右侧元信息块：时间在上、检测人在下，整体绝对定位到右上角。
+   绝对定位让它不占文档流高度——左侧只剩文件名+结论两行，卡片就矮下来了。
+   right:0 + text-align:right 保证两行都贴右边缘对齐。 */
+.record-meta{position:absolute;right:0;top:11px;text-align:right;white-space:nowrap}
+/* 检测人行：检测人 + 8 位编号 + 已删标签，灰色小字弱化，不抢文件名和结论。
+   去掉了原来的上下 margin——挤在日期下面靠 line-height 自然分行即可，省高度。 */
+.record-user{margin-top:3px;font-size:12px;color:var(--text-3)}
 .record-concl{font-size:13px;color:var(--text-2)}
-.record-time{position:absolute;right:0;top:14px;font-size:12.5px;color:var(--text-3)}
+.record-time{font-size:12.5px;color:var(--text-3)}
 
 /* 空状态纸箱 */
 .empty-box-wrap{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:240px;padding:20px}

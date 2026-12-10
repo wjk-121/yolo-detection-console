@@ -3352,36 +3352,58 @@ def list_history():
     conn = db.get_db()
     try:
         with conn.cursor() as cur:
+            # ===== 单一数据源：LEFT JOIN users 取实时用户名 =====
+            # detection_records 里也存了一份 username 快照，直接读会显示改名前的旧名。
+            # 这里改成 JOIN users 用 COALESCE(u.username, d.username) 优先取当前名；
+            # 用户被删（JOIN 不到）时回退到快照名，并用 user_deleted 标志告诉前端加"已删除"样式。
+            # 注意：users 和 detection_records 都有 id/username/created_at/status 等同名列，
+            # 所以下面所有检测记录的字段都加 d. 前缀，避免 SQL 报"列名歧义"。
+            join_sql = " FROM detection_records d LEFT JOIN users u ON d.user_id=u.id"
             ands = []
             params = []
             # 普通用户只能看自己的记录；管理员可看全部
             if session.get("role") != "admin":
-                ands.append("user_id=%s")
+                ands.append("d.user_id=%s")
                 params.append(session["user_id"])
+            elif user_filter == "__deleted__":
+                # 「已删除用户」这个特殊选项：筛出"记录还在、但用户已被删掉"的数据。
+                # 判断依据：记录里记着 user_id（说明当时确实关联了某个用户），
+                # 但 LEFT JOIN users 找不到对应行（u.id 为空）——说明这个用户后来被删了。
+                # 必须带 d.user_id IS NOT NULL 这半句：否则那些压根没关联用户的记录
+                #（user_id 本身为空）也会被误当成"已删用户"筛出来。
+                ands.append("d.user_id IS NOT NULL AND u.id IS NULL")
             elif user_filter and user_filter != "all":
-                ands.append("username=%s")
+                # 按"不变的用户编号"筛选（下拉框传过来的就是 user_code）。
+                # 为什么不用名字筛：名字会改，改名后 users 表里已经是新名，
+                #   用旧名去筛就一条都查不出来（这就是之前"筛选漏数据"的 bug）；
+                # 编号终身不变，用户改几次名都能准确筛出他的全部记录。
+                # 这里查的是 JOIN 出来的 u.user_code（users 表的当前编号），不是历史快照。
+                ands.append("u.user_code=%s")
                 params.append(user_filter)
             if kw:
-                ands.append("image_name LIKE %s")
+                ands.append("d.image_name LIKE %s")
                 params.append("%" + kw + "%")
             # 日期范围：只认 YYYY-MM-DD，按整天算（结束日含当天全时段）
             if _is_ymd(date_from):
-                ands.append("created_at >= %s")
+                ands.append("d.created_at >= %s")
                 params.append(date_from + " 00:00:00")
             if _is_ymd(date_to):
-                ands.append("created_at < DATE_ADD(%s, INTERVAL 1 DAY)")
+                ands.append("d.created_at < DATE_ADD(%s, INTERVAL 1 DAY)")
                 params.append(date_to + " 00:00:00")
             # 类别：stats_json 里出现该类别键即命中（参数化，category 名不当 SQL 片段）
             if cls_filter and cls_filter != "all":
-                ands.append("stats_json LIKE %s")
+                ands.append("d.stats_json LIKE %s")
                 params.append('%"' + cls_filter.replace("%", r"\%").replace("_", r"\_") + '"%')
             wsql = (" WHERE " + " AND ".join(ands)) if ands else ""
-            cur.execute("SELECT COUNT(*) AS c FROM detection_records" + wsql, params)
+            cur.execute("SELECT COUNT(*) AS c" + join_sql + wsql, params)
             total = cur.fetchone()["c"]
-            sql = ("SELECT id, username, image_name, image_url, result_url, source_url, boxes_url, conclusion, "
-                   "stats_json, boxes_json, model_name, duration_ms, cls_count, obj_count, created_at "
-                   "FROM detection_records" + wsql +
-                   " ORDER BY " + sort_col + " " + sort_dir + ", id DESC LIMIT %s OFFSET %s")
+            # user_code 是不变的用户编号（审计兜底），user_deleted=1 表示用户已删、名字取自快照。
+            sql = ("SELECT d.id, COALESCE(u.username, d.username) AS username, "
+                   "u.user_code AS user_code, (u.id IS NULL) AS user_deleted, "
+                   "d.image_name, d.image_url, d.result_url, d.source_url, d.boxes_url, d.conclusion, "
+                   "d.stats_json, d.boxes_json, d.model_name, d.duration_ms, d.cls_count, d.obj_count, d.created_at "
+                   + join_sql + wsql +
+                   " ORDER BY d." + sort_col + " " + sort_dir + ", d.id DESC LIMIT %s OFFSET %s")
             cur.execute(sql, params + [limit, offset])
             rows = cur.fetchall()
         out = []
@@ -3397,6 +3419,9 @@ def list_history():
             out.append({
                 "id": r["id"],
                 "username": r["username"],
+                # 单一数据源附带字段：user_code 恒不变（审计用），user_deleted 标记用户已删。
+                "user_code": r.get("user_code") or "",
+                "user_deleted": bool(r.get("user_deleted")),
                 "image_name": r["image_name"],
                 "image_url": r["image_url"],
                 "result_url": r["result_url"],
@@ -3414,6 +3439,72 @@ def list_history():
             })
         return jsonify({"ok": True, "records": out, "total": total,
                         "page": page, "limit": limit})
+    finally:
+        conn.close()
+
+
+# ==================== 按 id 取单条完整记录（工作台「最近检测」点开详情用） ====================
+@app.get("/api/record/<int:rid>/detail")
+@login_required
+def record_detail(rid):
+    """按记录 id 返回一条完整检测记录，字段口径和 /api/history 里的单条完全一致。
+
+    为什么单独做这个接口：工作台「最近检测」卡片的数据来自 /api/stats 的 recent，
+    那份数据为了轻量只带了 6 个字段（文件名/结论/时间/用户名等），不含详情抽屉要用的
+    boxes、stats、原图/结果图地址。卡片点开详情不能依赖历史页那份分页数据（用户一翻页
+    或筛选，id 就不在当前页里，点了没反应），所以要能按 id 独立取一条完整数据。
+
+    权限：和历史页保持一致——普通用户只能看自己的记录，管理员可以看全部。
+    """
+    conn = db.get_db()
+    try:
+        with conn.cursor() as cur:
+            # 字段列表和历史页 /api/history 的 SELECT 保持一致，详情渲染逻辑才能直接复用。
+            # username 同样走单一数据源：JOIN users 取当前名，用户被删回退快照名 + user_deleted 标志。
+            sql = ("SELECT d.id, COALESCE(u.username, d.username) AS username, "
+                   "u.user_code AS user_code, (u.id IS NULL) AS user_deleted, "
+                   "d.image_name, d.image_url, d.result_url, d.source_url, d.boxes_url, d.conclusion, "
+                   "d.stats_json, d.boxes_json, d.model_name, d.duration_ms, d.cls_count, d.obj_count, d.created_at "
+                   "FROM detection_records d LEFT JOIN users u ON d.user_id=u.id WHERE d.id=%s")
+            params = [rid]
+            # 越权防护：普通用户只能读自己 user_id 下的记录，管理员不限。
+            if session.get("role") != "admin":
+                sql += " AND d.user_id=%s"
+                params.append(session["user_id"])
+            cur.execute(sql, params)
+            r = cur.fetchone()
+        if not r:
+            # 查不到（不存在 / 越权）：返回失败，前端提示，不打开空抽屉。
+            return jsonify({"ok": False, "msg": "记录不存在或无权查看"})
+        # stats_json / boxes_json 在库里是字符串，解析成对象/数组；解析失败按空处理，不让详情页崩。
+        try:
+            stats = json.loads(r["stats_json"] or "{}")
+        except Exception:
+            stats = {}
+        try:
+            boxes = json.loads(r["boxes_json"] or "[]")
+        except Exception:
+            boxes = []
+        record = {
+            "id": r["id"],
+            "username": r["username"],
+            "user_code": r.get("user_code") or "",
+            "user_deleted": bool(r.get("user_deleted")),
+            "image_name": r["image_name"],
+            "image_url": r["image_url"],
+            "result_url": r["result_url"],
+            "source_url": r.get("source_url") or "",
+            "boxes_url": r.get("boxes_url") or "",
+            "conclusion": r["conclusion"],
+            "stats": stats,
+            "boxes": boxes,
+            "model_name": r["model_name"],
+            "duration_ms": r["duration_ms"],
+            "cls_count": r.get("cls_count") or 0,
+            "obj_count": r.get("obj_count") or 0,
+            "created_at": r["created_at"].strftime("%Y/%m/%d %H:%M:%S"),
+        }
+        return jsonify({"ok": True, "record": record})
     finally:
         conn.close()
 
@@ -3894,13 +3985,32 @@ def offline():
 @login_required
 @admin_required
 def list_usernames():
-    """返回所有用户名（用于历史页筛选下拉框，仅管理员可访问）。"""
+    """历史页筛选下拉框的数据源（仅管理员可访问）。
+
+    返回每个用户的两样东西：
+      code —— 8 位用户编号，终身不变，前端拿它当下拉框选项的 value（筛选就按它查）；
+      name —— 当前用户名（users 表实时值），只用来显示，改名后会变成新名。
+    这样下拉框显示的是最新名字，但筛选依据是不变的编号，两者互不干扰。
+    注意：过滤掉 user_code 为空的老数据，避免前端出现 value 为空的无效选项。
+
+    额外返回 has_deleted：库里是否存在"用户已被删、但检测记录还在"的数据。
+    前端据此决定要不要显示「已删除用户」这个筛选项——没有这类记录就不显示，
+    免得点进去永远是一片空白，让人以为是坏了。
+    """
     conn = db.get_db()
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT username FROM users ORDER BY id")
+            cur.execute("SELECT user_code, username FROM users "
+                        "WHERE user_code IS NOT NULL ORDER BY id")
             rows = cur.fetchall()
-        return jsonify({"ok": True, "users": [r["username"] for r in rows]})
+            users = [{"code": r["user_code"], "name": r["username"]} for r in rows]
+            # 查是否存在"记录关联了用户、但该用户已从 users 表消失"的数据。
+            # d.user_id IS NOT NULL 不能少：排除掉本来就没关联用户的记录。
+            cur.execute("SELECT 1 FROM detection_records d "
+                        "LEFT JOIN users u ON d.user_id=u.id "
+                        "WHERE d.user_id IS NOT NULL AND u.id IS NULL LIMIT 1")
+            has_deleted = cur.fetchone() is not None
+        return jsonify({"ok": True, "users": users, "has_deleted": has_deleted})
     finally:
         conn.close()
 
@@ -3971,8 +4081,18 @@ def list_articles_admin():
     conn = db.get_db()
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT * FROM articles ORDER BY created_at DESC")
+            # ===== 单一数据源：文章作者显示 users 实时名 =====
+            # author_id 是新增列（老数据已按名字回填），JOIN 不到说明作者已删号，
+            # 用 COALESCE 回退到 author 快照名 + author_deleted 标志。
+            cur.execute(
+                "SELECT a.*, COALESCE(u.username, a.author) AS author, "
+                "u.user_code AS author_code, (u.id IS NULL) AS author_deleted "
+                "FROM articles a LEFT JOIN users u ON a.author_id=u.id "
+                "ORDER BY a.created_at DESC"
+            )
             rows = cur.fetchall()
+            for r in rows:
+                r["author_deleted"] = bool(r.get("author_deleted"))
         return jsonify({"ok": True, "articles": rows})
     finally:
         conn.close()
@@ -3984,9 +4104,17 @@ def list_articles_public():
     conn = db.get_db()
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT id, title, summary, category, cover_url, author, created_at "
-                        "FROM articles WHERE status='published' ORDER BY created_at DESC")
+            # 同后台列表：作者取 users 实时名，作者已删则回退快照名并标记。
+            cur.execute(
+                "SELECT a.id, a.title, a.summary, a.category, a.cover_url, "
+                "COALESCE(u.username, a.author) AS author, "
+                "u.user_code AS author_code, (u.id IS NULL) AS author_deleted, a.created_at "
+                "FROM articles a LEFT JOIN users u ON a.author_id=u.id "
+                "WHERE a.status='published' ORDER BY a.created_at DESC"
+            )
             rows = cur.fetchall()
+            for r in rows:
+                r["author_deleted"] = bool(r.get("author_deleted"))
         return jsonify({"ok": True, "articles": rows})
     finally:
         conn.close()
@@ -3998,10 +4126,16 @@ def get_article(aid):
     conn = db.get_db()
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT * FROM articles WHERE id=%s AND status='published'", (aid,))
+            # 同列表：作者取实时名，删号回退快照并标记。
+            cur.execute(
+                "SELECT a.*, COALESCE(u.username, a.author) AS author, "
+                "u.user_code AS author_code, (u.id IS NULL) AS author_deleted "
+                "FROM articles a LEFT JOIN users u ON a.author_id=u.id "
+                "WHERE a.id=%s AND a.status='published'", (aid,))
             row = cur.fetchone()
         if not row:
             return jsonify({"ok": False, "msg": "文章不存在或未发布"}), 404
+        row["author_deleted"] = bool(row.get("author_deleted"))
         return jsonify({"ok": True, "article": row})
     finally:
         conn.close()
@@ -4100,8 +4234,31 @@ def dashboard_stats():
             n_today = cur.fetchone()["c"]
             cur.execute("SELECT name FROM models WHERE is_current=1")
             row = cur.fetchone()
-            cur.execute("SELECT id, image_name, conclusion, created_at, media_type FROM detection_records ORDER BY created_at DESC LIMIT 4")
+            # 工作台「最近检测」也走单一数据源：JOIN users 取实时用户名和编号，
+            # 和检测历史页同一套口径——改名后显示新名，用户被删则回退快照名 + deleted 标志。
+            # 注意 users 和 detection_records 都有 username/id 等同名列，记录字段一律加 d. 前缀避开歧义。
+            #
+            # 权限（修「普通用户看得到全部、却点不开」的矛盾）：
+            # 普通用户只看自己的记录，管理员看全部——和历史页 /api/history 完全同一口径。
+            # 以前这里不管谁登录都取全库最近 4 条，普通用户在自己工作台就能看到别人的记录；
+            # 但点开详情的接口只允许看自己的，于是出现「列表看得到、点开报无权」的怪现象
+            #（以前详情点了没反应，把这个矛盾盖住了，现在能点了就暴露出来）。
+            # 现在列表按人过滤：看不到别人的，也就不会再有这个矛盾。
+            recent_where = ""
+            recent_params = []
+            if session.get("role") != "admin":
+                recent_where = " WHERE d.user_id=%s"
+                recent_params.append(session["user_id"])
+            cur.execute(
+                "SELECT d.id, d.image_name, d.conclusion, d.created_at, d.media_type, "
+                "COALESCE(u.username, d.username) AS username, "
+                "u.user_code AS user_code, (u.id IS NULL) AS user_deleted "
+                "FROM detection_records d LEFT JOIN users u ON d.user_id=u.id"
+                + recent_where +
+                " ORDER BY d.created_at DESC LIMIT 4", recent_params)
             recent = cur.fetchall()
+            for r in recent:
+                r["user_deleted"] = bool(r["user_deleted"])
         return jsonify({"ok": True, "records": n_records, "today": n_today,
                         "online": len(ONLINE_MAP),
                         "current_model": (row and row["name"]) or detector.current_file or "未加载",
@@ -4186,12 +4343,13 @@ def create_article():
     conn = db.get_db()
     try:
         with conn.cursor() as cur:
+            # author 快照名照旧存（删号后回退用），同时写入 author_id 供 JOIN 取实时名。
             cur.execute(
-                "INSERT INTO articles (title, summary, content, category, status, author) "
-                "VALUES (%s,%s,%s,%s,%s,%s)",
+                "INSERT INTO articles (title, summary, content, category, status, author, author_id) "
+                "VALUES (%s,%s,%s,%s,%s,%s,%s)",
                 (title, data.get("summary",""), data.get("content",""),
                  data.get("category","综合"), data.get("status","published"),
-                 session.get("username","admin")),
+                 session.get("username","admin"), session.get("user_id")),
             )
         conn.commit()
         return jsonify({"ok": True})
@@ -4872,14 +5030,18 @@ def my_feedback():
                 like = "%" + kw + "%"
                 params.extend([like, like])
             wsql = " WHERE " + " AND ".join(ands)
-            cur.execute("SELECT COUNT(*) AS c FROM feedbacks f" + wsql, params)
+            # ===== 单一数据源：JOIN users 取实时用户名（本人改名后旧反馈也显示新名）=====
+            join_sql = " FROM feedbacks f LEFT JOIN users u ON f.user_id=u.id"
+            cur.execute("SELECT COUNT(*) AS c" + join_sql + wsql, params)
             total = cur.fetchone()["c"]
             cur.execute(
-                "SELECT f.* FROM feedbacks f" + wsql +
-                " ORDER BY f.created_at DESC LIMIT %s OFFSET %s",
+                "SELECT f.*, COALESCE(u.username, f.username) AS username, "
+                "u.user_code AS user_code, (u.id IS NULL) AS user_deleted "
+                + join_sql + wsql + " ORDER BY f.created_at DESC LIMIT %s OFFSET %s",
                 params + [limit, offset])
             rows = cur.fetchall()
             for r in rows:
+                r["user_deleted"] = bool(r.get("user_deleted"))
                 ur = r.get("user_read_at")
                 ra = r.get("replied_at")
                 try:
@@ -4910,14 +5072,20 @@ def list_feedback():
     conn = db.get_db()
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT COUNT(*) AS c FROM feedbacks f LEFT JOIN users u ON f.user_id=u.id" + wsql, params)
+            # ===== 单一数据源：username 用 COALESCE 取 users 实时名覆盖快照 =====
+            # 原来 SELECT f.* 里的 username 是提交时的旧名；这里追加同名字段覆盖，
+            # DictCursor 下后者生效。user_deleted=1 表示提交人已删号，前端加样式。
+            join_sql = " FROM feedbacks f LEFT JOIN users u ON f.user_id=u.id"
+            cur.execute("SELECT COUNT(*) AS c" + join_sql + wsql, params)
             total = cur.fetchone()["c"]
-            sql = ("SELECT f.*, u.user_code AS user_code, u.phone AS user_phone "
-                   "FROM feedbacks f LEFT JOIN users u ON f.user_id=u.id" + wsql +
-                   " ORDER BY f.created_at DESC LIMIT %s OFFSET %s")
+            sql = ("SELECT f.*, COALESCE(u.username, f.username) AS username, "
+                   "u.user_code AS user_code, u.phone AS user_phone, "
+                   "(u.id IS NULL) AS user_deleted "
+                   + join_sql + wsql + " ORDER BY f.created_at DESC LIMIT %s OFFSET %s")
             cur.execute(sql, params + [limit, offset])
             rows = cur.fetchall()
             for r in rows:
+                r["user_deleted"] = bool(r.get("user_deleted"))
                 ur = r.get("user_read_at")
                 ar = r.get("admin_read_at")
                 ra = r.get("replied_at")
@@ -5052,10 +5220,14 @@ def feedback_messages(fid):
             is_admin = session.get("role") == "admin"
             if not is_admin and fb["user_id"] != session["user_id"]:
                 return jsonify({"ok": False, "msg": "无权查看"}), 403
-            cur.execute("""SELECT m.*, u.username AS sender_name, u.user_code AS sender_code
+            # sender_name 已走 users 实时名（单一数据源）；补 sender_deleted 标志供前端加"已删"样式。
+            cur.execute("""SELECT m.*, u.username AS sender_name, u.user_code AS sender_code,
+                (u.id IS NULL) AS sender_deleted
                 FROM feedback_messages m LEFT JOIN users u ON m.sender_id=u.id
                 WHERE m.feedback_id=%s ORDER BY m.created_at ASC""", (fid,))
             msgs = cur.fetchall()
+            for m in msgs:
+                m["sender_deleted"] = bool(m.get("sender_deleted"))
     finally:
         conn.close()
     return jsonify({"ok": True, "messages": msgs})
@@ -5233,7 +5405,8 @@ def train_open_backbone_dir():
 @admin_required
 def train_create_job():
     data = request.get_json(force=True, silent=True) or request.form
-    name, err = trainer.start_job(data, session.get("username"))
+    # 同时传 username（快照）和 user_id（单一数据源关联键）
+    name, err = trainer.start_job(data, session.get("username"), session.get("user_id"))
     if err:
         return jsonify({"ok": False, "msg": err}), 400
     return jsonify({"ok": True, "job_name": name})
@@ -6138,21 +6311,30 @@ def sorter_records():
     conn = db.get_db()
     try:
         with conn.cursor() as cur:
-            where = "WHERE model_name=%s"
+            # ===== 单一数据源：JOIN users 取实时用户名 =====
+            # 同检测历史：sort_records.username 是快照，改名后要显示当前名。
+            # 所有 sort_records 的字段加 s. 前缀避免与 users 的同名列歧义。
+            join_sql = " FROM sort_records s LEFT JOIN users u ON s.user_id=u.id"
+            where = "WHERE s.model_name=%s"
             params = [detector.current_file or '']
             if scope == "me":
-                where += " AND user_id=%s"
+                where += " AND s.user_id=%s"
                 params.append(session.get("user_id"))
             if cls:
-                where += " AND defect_class=%s"
+                where += " AND s.defect_class=%s"
                 params.append(cls)
-            cur.execute(f"SELECT COUNT(*) AS c FROM sort_records {where}", params)
+            cur.execute("SELECT COUNT(*) AS c" + join_sql + where, params)
             total = cur.fetchone()["c"]
+            # COALESCE 回退快照名；user_deleted 标记用户已删，前端据此加"已删除"样式。
             cur.execute(
-                f"SELECT * FROM sort_records {where} ORDER BY id DESC LIMIT %s OFFSET %s",
+                "SELECT s.*, COALESCE(u.username, s.username) AS username, "
+                "u.user_code AS user_code, (u.id IS NULL) AS user_deleted "
+                + join_sql + where + " ORDER BY s.id DESC LIMIT %s OFFSET %s",
                 params + [page_size, (page - 1) * page_size]
             )
             rows = cur.fetchall()
+            for r in rows:
+                r["user_deleted"] = bool(r.get("user_deleted"))
         return jsonify({"ok": True, "records": rows, "total": total, "page": page, "scope": scope})
     finally:
         conn.close()
