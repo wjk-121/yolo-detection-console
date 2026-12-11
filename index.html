@@ -194,7 +194,7 @@
         </div>
         <!-- 密码登录 -->
         <div id="login-pw-mode" data-page-node-id="Hos9VRpIc1eakS4cdJDJQl">
-          <div class="field" data-page-node-id="STC4TysHftWRMDbW01b3r2"><label data-page-node-id="M2HN4d9qmMSHBdh87VlmmY"><span class="req" data-page-node-id="b06FNxhzpGRHS2sXHERcxg">*</span>手机号</label><input type="tel" id="username" placeholder="请输入 11 位手机号" autocomplete="tel" maxlength="11" data-page-node-id="xv7UdhIpCbwVXyTXLBJM4p"></div>
+          <div class="field" data-page-node-id="STC4TysHftWRMDbW01b3r2"><label data-page-node-id="M2HN4d9qmMSHBdh87VlmmY"><span class="req" data-page-node-id="b06FNxhzpGRHS2sXHERcxg">*</span>手机号</label><input type="tel" id="username" placeholder="请输入 11 位手机号" autocomplete="username" maxlength="11" data-page-node-id="xv7UdhIpCbwVXyTXLBJM4p"></div>
           <div class="field pw" data-page-node-id="MZYI97MJLIWc4zddL7mgTe">
             <label data-page-node-id="iHY9rZ1RpGDyZbvbHOadjy"><span class="req" data-page-node-id="aGfMB449o7MN2E1xycceuL">*</span>密码</label>
             <input type="password" id="password" placeholder="请输入密码" autocomplete="current-password" data-page-node-id="L8AKkwGLfXnUfBJoUlUlRZ">
@@ -212,10 +212,10 @@
         </div>
         <!-- 验证码登录 -->
         <div id="login-code-mode" style="display:none;" data-page-node-id="zFHViww8e3FltA9S77UDPg">
-          <div class="field" data-page-node-id="KSTpA3xIBfQDb9zYPFsm2u"><label data-page-node-id="R2WfE4aZ1evhjGWlcivEGV"><span class="req" data-page-node-id="ZQ5D5EVBbKI5bmODNSjklJ">*</span>手机号</label><input type="tel" id="code-phone" placeholder="请输入 11 位手机号" autocomplete="tel" maxlength="11" data-page-node-id="B9z2pCuM4dfveAtLR5aiEX"></div>
+          <div class="field" data-page-node-id="KSTpA3xIBfQDb9zYPFsm2u"><label data-page-node-id="R2WfE4aZ1evhjGWlcivEGV"><span class="req" data-page-node-id="ZQ5D5EVBbKI5bmODNSjklJ">*</span>手机号</label><input type="tel" id="code-phone" placeholder="请输入 11 位手机号" autocomplete="username" maxlength="11" data-page-node-id="B9z2pCuM4dfveAtLR5aiEX"></div>
           <div class="field" data-page-node-id="mavPGRsnPYjBQxYDuSYC3z"><label data-page-node-id="4wRndC70uliUKsoFSui9IO"><span class="req" data-page-node-id="10D8merRdKAK8rRXndch2j">*</span>Bark 验证码</label>
             <div style="display:flex;gap:10px;align-items:center" data-page-node-id="3ds4grNjjLX3OcL8nErd3z">
-              <input type="text" id="bark-login-code" placeholder="6 位数字验证码" autocomplete="off" maxlength="6" style="flex:1" data-page-node-id="JvwqgCm34xdTxCzFRDNBSS">
+              <input type="text" id="bark-login-code" placeholder="6 位数字验证码" autocomplete="one-time-code" maxlength="6" style="flex:1" data-page-node-id="JvwqgCm34xdTxCzFRDNBSS">
               <button id="btn-send-code" onclick="sendBarkCode()" style="white-space:nowrap;padding:10px 16px;border-radius:8px;border:1px solid var(--line);background:var(--card2,#1e2433);color:var(--text-1);font-size:13px;cursor:pointer;" data-page-node-id="gUVtQzn85UEb9rR28hxRqM">发送验证码</button>
             </div>
             <div style="font-size:12px;color:var(--text-3);margin-top:6px;" data-page-node-id="DlKdkkmsdVEM2jc6TVYczH">验证码将通过 Bark App 推送到您的 iPhone（需先在个人中心配置 Bark Key）</div>
@@ -260,7 +260,7 @@
         </div>
         <div class="field" data-page-node-id="9vxNNdmtiP34Z1KDvigZus"><label data-page-node-id="sHt0haEsyxoPDFeAlZW4Fe"><span class="req" data-page-node-id="x2TXBQi7LeLVIkKYGkjN0P">*</span>验证码 <span style="font-weight:400;color:var(--text-3);font-size:12px" data-page-node-id="kByTFpAbuhfrxbvQJ7EBG2">（不区分大小写）</span></label>
           <div class="captcha-row" data-page-node-id="Ur9H537cHIvjyiKr3KUijF">
-            <input type="text" id="captcha-register" placeholder="输入右图字符" autocomplete="off" maxlength="4" style="flex:1" data-page-node-id="grYpPNV9kcqmZGPaGh4jJp">
+            <input type="text" id="captcha-register" placeholder="输入右图字符" autocomplete="one-time-code" maxlength="4" style="flex:1" data-page-node-id="grYpPNV9kcqmZGPaGh4jJp">
             <div class="captcha-box" data-page-node-id="CAPregister01">
               <img id="captcha-register-img" src="" onclick="loadCaptcha('register')" title="点击刷新" alt="图形验证码" style="height:42px;border-radius:8px;cursor:pointer;border:1px solid var(--line)" data-page-node-id="GjdzceEeC4U34MNpuLTaSL">
               <a class="captcha-refresh" onclick="loadCaptcha('register')" data-page-node-id="CAPregister02">看不清？换一张</a>
@@ -1555,6 +1555,17 @@
             </div>
             <span style="color:var(--text-3);font-size:18px;" data-page-node-id="lCVTLtPXqFuMU5m6EoxLDL">›</span>
           </div>
+
+          <!-- ===== 区块：注销账号入口（危险操作，红色弱化，放在设置项最下方） ===== -->
+          <!-- 只用红字提示风险，不做成醒目大按钮，避免误点；点击后进第一级警告弹窗 -->
+          <div class="close-account-entry" onclick="openCloseAccountWarn()" title="永久注销当前账号">
+            <div>
+              <div class="close-account-entry-title">注销账号</div>
+              <div class="close-account-entry-desc">永久删除当前账号，操作不可撤销</div>
+            </div>
+            <span class="close-account-entry-arrow">›</span>
+          </div>
+          <!-- ===== 区块结束：注销账号入口 ===== -->
         </div>
       </div>
     </div>
@@ -1720,7 +1731,7 @@
       <div class="field" data-page-node-id="1eFCqEGi0w94YG1X9ZYVyu"><label data-page-node-id="4lkPYqghnFd7s9GLZpAYuI"><span class="req" data-page-node-id="gAAnBTHQBE8untD7srVM8C">*</span>新用户名</label><input type="text" id="new-username" placeholder="2-20 位，支持中文/字母/数字/下划线" pattern="[一-龥A-Za-z0-9_]{2,20}" maxlength="20" data-page-node-id="unaM4JUyXeinKwTHFsowo1"></div>
       <div class="field" data-page-node-id="FAMTAI2DuwKSSlGJuwh7gI"><label data-page-node-id="eqHgY6do1USPoLquj8iT0K"><span class="req" data-page-node-id="xAiHJBzcVGLOvehzuWbBah">*</span>验证码 <span style="font-weight:400;color:var(--text-3);font-size:12px" data-page-node-id="Jeutu5xEKhnkTxn6KdNE5T">（不区分大小写）</span></label>
         <div class="captcha-row" data-page-node-id="AYqDOXBdzLgHkwGHJiX5aX">
-          <input type="text" id="captcha-name" placeholder="输入右图字符" autocomplete="off" maxlength="4" style="flex:1" data-page-node-id="xsTNw2msXc1GYDtARSTpQ9">
+          <input type="text" id="captcha-name" placeholder="输入右图字符" autocomplete="one-time-code" maxlength="4" style="flex:1" data-page-node-id="xsTNw2msXc1GYDtARSTpQ9">
           <div class="captcha-box" data-page-node-id="CAPname01">
             <img id="captcha-name-img" src="" onclick="loadCaptcha('name')" title="点击刷新" alt="图形验证码" style="height:42px;border-radius:8px;cursor:pointer;border:1px solid var(--line)" data-page-node-id="lTyKqZcDHpIGKZlo39qeTu">
             <a class="captcha-refresh" onclick="loadCaptcha('name')" data-page-node-id="CAPname02">看不清？换一张</a>
@@ -1747,7 +1758,7 @@
       <div class="field" data-page-node-id="1Fmy5aWSxN7rICgeIS2e7C"><label data-page-node-id="MnQ8WAJGnoUKyfjGHRmYmA"><span class="req" data-page-node-id="fFtcomAfG7KqlcuIGo4CSF">*</span>新手机号</label><input type="tel" id="new-phone" placeholder="请输入 11 位手机号" maxlength="11" data-page-node-id="9yrtocqDnXkNHCFEFGqEWs"></div>
       <div class="field" data-page-node-id="PS6CkoDPv36YEoHJbNX5bs"><label data-page-node-id="4Y8jPJuYaGHpogG9CmwlxV"><span class="req" data-page-node-id="loeGWG5Xj3kgr7pBxJsaHW">*</span>验证码 <span style="font-weight:400;color:var(--text-3);font-size:12px" data-page-node-id="EKFzC8M8GA4ZPF0F5NYE6V">（不区分大小写）</span></label>
         <div class="captcha-row" data-page-node-id="qkZh4FpEQeDfSaU3joBIgn">
-          <input type="text" id="captcha-phone" placeholder="输入右图字符" autocomplete="off" maxlength="4" style="flex:1" data-page-node-id="jWVq0RIIYeaOYEe9hZECuQ">
+          <input type="text" id="captcha-phone" placeholder="输入右图字符" autocomplete="one-time-code" maxlength="4" style="flex:1" data-page-node-id="jWVq0RIIYeaOYEe9hZECuQ">
           <div class="captcha-box" data-page-node-id="CAPphone01">
             <img id="captcha-phone-img" src="" onclick="loadCaptcha('phone')" title="点击刷新" alt="图形验证码" style="height:42px;border-radius:8px;cursor:pointer;border:1px solid var(--line)" data-page-node-id="kAaS0M2AZBK1vSsmVTheZQ">
             <a class="captcha-refresh" onclick="loadCaptcha('phone')" data-page-node-id="CAPphone02">看不清？换一张</a>
@@ -1775,7 +1786,7 @@
       <div class="field" data-page-node-id="oubNGyYcUwb17C4uRingJC"><label data-page-node-id="cYKthqElN3yWk58maNLplz"><span class="req" data-page-node-id="g3qXjUNuD3GY31hp8j9fNb">*</span>确认新密码</label><input type="password" id="pw-new2" placeholder="请再次输入新密码" data-page-node-id="CDNteo6loVnPyLnjGXyuWF"></div>
       <div class="field" data-page-node-id="kJi5YBYYcAKbbjTwdPYbrB"><label data-page-node-id="AqGkkS1oBbO7HwYpq1ddH2"><span class="req" data-page-node-id="zwps2NNRwefe8kSKTOqGFU">*</span>验证码 <span style="font-weight:400;color:var(--text-3);font-size:12px" data-page-node-id="kGEGMLEgYnKeVypKinClJT">（不区分大小写）</span></label>
         <div class="captcha-row" data-page-node-id="dg6QqtBEX7ZYDX0u8D30EU">
-          <input type="text" id="captcha-pw" placeholder="输入右图字符" autocomplete="off" maxlength="4" style="flex:1" data-page-node-id="O6w97QbwkK9CBVsEDyFYAv">
+          <input type="text" id="captcha-pw" placeholder="输入右图字符" autocomplete="one-time-code" maxlength="4" style="flex:1" data-page-node-id="O6w97QbwkK9CBVsEDyFYAv">
           <div class="captcha-box" data-page-node-id="CAPpw01">
             <img id="captcha-pw-img" src="" onclick="loadCaptcha('pw')" title="点击刷新" alt="图形验证码" style="height:42px;border-radius:8px;cursor:pointer;border:1px solid var(--line)" data-page-node-id="qtvv7JJAXFipB1q9zb0q2V">
             <a class="captcha-refresh" onclick="loadCaptcha('pw')" data-page-node-id="CAPpw02">看不清？换一张</a>
@@ -1948,6 +1959,61 @@
   </div>
 </div>
 
+<!-- ==================== 弹窗：注销账号 · 第一级（警告与事项） ==================== -->
+<!-- 两级弹窗：这一级只讲清楚后果，不收密码；用户点"我已了解"才进第二级核验密码。 -->
+<!-- 这样设计是为了防止手滑误注销——第一级看清代价，第二级才做身份确认。 -->
+<div class="modal-mask" id="close-account-warn-modal">
+  <div class="modal" style="max-width:560px">
+    <div class="modal-head">
+      <h3 style="color:#e57373">注销账号 · 请仔细阅读</h3>
+      <span class="modal-close" role="button" tabindex="0" aria-label="关闭" onclick="closeModal('close-account-warn-modal')">×</span>
+    </div>
+    <div class="modal-body">
+      <!-- 警告框：红底红字，一眼看出这是不可逆的高风险操作 -->
+      <div class="close-warn-box">
+        注销后账号将<b>永久删除，无法恢复</b>。请确认你已经了解下面所有事项，再继续操作。
+      </div>
+      <!-- 事项清单：按系统实际行为逐条写，不夸大也不遗漏 -->
+      <ul class="close-warn-list">
+        <li>账号本身会被删除，原有的用户名、手机号、头像等信息一并清除。</li>
+        <li>所有已登录设备会被<b>立即踢下线</b>，包括你自己正在使用的这台设备。</li>
+        <li>历史检测记录、公告文章、训练任务等数据<b>不会被删除</b>，但原用户名会显示为「用户已注销」，用户编号不再可用。</li>
+        <li>注销后如需继续使用，需要<b>重新注册新账号</b>，旧账号的数据不会自动关联回来。</li>
+      </ul>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-ghost" onclick="closeModal('close-account-warn-modal')">取消，不注销了</button>
+      <button class="btn btn-danger" onclick="gotoCloseAccountPwd()">我已了解，继续</button>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== 弹窗：注销账号 · 第二级（密码核验） ==================== -->
+<!-- 只有过了第一级才会看到这个弹窗；必须输入正确的账号密码才真正执行注销。 -->
+<div class="modal-mask" id="close-account-pwd-modal">
+  <div class="modal small">
+    <div class="modal-head">
+      <h3>身份核验</h3>
+      <span class="modal-close" role="button" tabindex="0" aria-label="关闭" onclick="closeModal('close-account-pwd-modal')">×</span>
+    </div>
+    <div class="modal-body" style="padding:28px">
+      <p style="font-size:13px;color:var(--text-2);margin-bottom:16px">
+        请输入当前账号的登录密码。密码正确后账号将被永久注销，此操作不可撤销。
+      </p>
+      <div class="field">
+        <label><span class="req">*</span>账号密码</label>
+        <!-- type=password 保证输入时不明文显示；回车也能直接提交 -->
+        <input type="password" id="close-account-pwd" class="input" autocomplete="current-password"
+               placeholder="请输入当前账号密码" onkeydown="if(event.key==='Enter') confirmCloseAccount()">
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-ghost" onclick="closeModal('close-account-pwd-modal')">取消</button>
+      <button class="btn btn-danger" id="close-account-ok" onclick="confirmCloseAccount()">确认注销</button>
+    </div>
+  </div>
+</div>
+
 <!-- 输入对话框 -->
 <div class="modal-mask" id="prompt-modal" data-page-node-id="7lu4k8XYpNqAxtLnVF8Ruk">
   <div class="modal small" data-page-node-id="G97blIS9a6L1m0SrYc6eNB">
@@ -2011,7 +2077,11 @@
       <span class="archive-tag" id="detail-conclusion" style="background:rgba(201,152,107,.15);color:var(--accent)" data-page-node-id="HwzvdYjrTuOOUvc5GaKCVC">—</span>
       <span style="font-size:13px;color:var(--text-3)" id="detail-time" data-page-node-id="j3kUl2IMmmzSP2vVEkcYfg">检测时间：—</span>
     </div>
-    <div style="font-size:13px;color:var(--text-3);margin-bottom:12px;word-break:break-all" data-page-node-id="tCfkc6sbI6Ov98OszTtYJ8">文件名：<span id="detail-filename" style="color:var(--text-2)" data-page-node-id="CUFknrxg4DXCqJTqWoxv5r">—</span></div>
+    <!-- 文件名 + 所属用户同一行两端对齐：左边文件名（长名可换行），右边所属用户+编号（不换行） -->
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;font-size:13px;color:var(--text-3);margin-bottom:12px" data-page-node-id="tCfkc6sbI6Ov98OszTtYJ8">
+      <span style="word-break:break-all;min-width:0">文件名：<span id="detail-filename" style="color:var(--text-2)" data-page-node-id="CUFknrxg4DXCqJTqWoxv5r">—</span></span>
+      <span id="detail-user" style="flex-shrink:0;white-space:nowrap"></span>
+    </div>
     <div class="result-imgs" data-page-node-id="MVcAFUWmHeHeRE83BMGdHZ">
       <figure data-page-node-id="1psEmuKf470VfKDar6AvrH"><figcaption id="detail-orig-cap" data-page-node-id="0NXeXRjJ7Sq24nf7kE4X91">原图</figcaption>
         <div class="img-frame" id="detail-orig-frame" data-page-node-id="UCrKHT7JRviT7BCKsVZp0B">
@@ -2031,7 +2101,8 @@
       </figure>
     </div>
     <!-- 下载「带框」结果（后端现场绘制） -->
-    <div id="detail-download-wrap" style="margin:12px 0" data-page-node-id="qHqkYabUA6sIDyhjwE6lmk"></div>
+    <!-- 下载行：左边下载按钮，右边「使用模型」徽章。徽章 margin-left:auto 贴右、向左延伸，模型名再长也不换行 -->
+    <div id="detail-download-wrap" style="margin:12px 0;display:flex;align-items:center;gap:12px;flex-wrap:nowrap" data-page-node-id="qHqkYabUA6sIDyhjwE6lmk"></div>
     <div id="detail-stats-wrap" style="margin-top:14px" data-page-node-id="Pi97dE3CuEZ2HuBDGdtBeT"></div>
     <div id="detail-tbl-note" style="display:none;color:var(--text-2);font-size:12.5px;margin:10px 0" data-page-node-id="Psym3aYrxFacMOOyUeBTug">全片按类别统计：置信度为该类所有框的平均值，坐标为平均框。</div>
     <div class="tbl-wrap" style="margin-top:0" data-page-node-id="JEBmPIM8cScAC8dkoe7lqG">

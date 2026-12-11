@@ -1339,6 +1339,41 @@ def unload_model(file_name):
         return jsonify({"ok": False, "msg": str(e)}), 500
 
 
+# ==================== 模型改名（只改显示名，不碰模型文件） ====================
+@app.post("/api/models/<int:mid>/rename")
+@admin_required
+def rename_model(mid):
+    """给模型改一个好记的显示名。
+
+    这里只更新 models.name（给人看的昵称），绝不动 file_name（models_lib 里的 .pt 文件名）。
+    为什么不动文件名：历史检测记录的 model_name 列存的是当时的文件名，
+    改了文件名等于把历史记录的关联键改掉，老记录就对不上号了。
+    改名后详情抽屉会实时查模型库拿到新名字，历史记录不用回填。
+
+    权限：和上传/删除模型一致，只有管理员能改。
+    """
+    data = request.get_json(silent=True) or {}
+    new_name = str(data.get("name") or "").strip()
+    if not new_name:
+        return jsonify({"ok": False, "msg": "模型名不能为空"}), 400
+    # models.name 列是 VARCHAR(128)，前端也按这个长度提示，这里再兜一次底。
+    if len(new_name) > 128:
+        return jsonify({"ok": False, "msg": "模型名最多 128 个字符"}), 400
+
+    conn = db.get_db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id FROM models WHERE id=%s", (mid,))
+            if not cur.fetchone():
+                return jsonify({"ok": False, "msg": "模型不存在"}), 404
+            cur.execute("UPDATE models SET name=%s WHERE id=%s", (new_name, mid))
+        conn.commit()
+        logger.info("[models] 改名 id=%s -> %s", mid, new_name)
+        return jsonify({"ok": True, "name": new_name})
+    finally:
+        conn.close()
+
+
 @app.delete("/api/models/<int:mid>")
 @admin_required
 def delete_model(mid):
@@ -3461,11 +3496,20 @@ def record_detail(rid):
         with conn.cursor() as cur:
             # 字段列表和历史页 /api/history 的 SELECT 保持一致，详情渲染逻辑才能直接复用。
             # username 同样走单一数据源：JOIN users 取当前名，用户被删回退快照名 + user_deleted 标志。
+            # 模型也走类似的"实时查名字"口径：detection_records.model_name 存的是当时的文件名，
+            # 这里 LEFT JOIN models 按文件名拿到模型库里的显示名（改名后历史记录跟着变）；
+            # 模型被删时 JOIN 不到，就回退文件名并给 model_deleted=true 让前端挂「已删除」。
+            # 注意 d.model_name 为空的老记录不算"已删除"，交给前端显示「未知」即可。
             sql = ("SELECT d.id, COALESCE(u.username, d.username) AS username, "
                    "u.user_code AS user_code, (u.id IS NULL) AS user_deleted, "
                    "d.image_name, d.image_url, d.result_url, d.source_url, d.boxes_url, d.conclusion, "
-                   "d.stats_json, d.boxes_json, d.model_name, d.duration_ms, d.cls_count, d.obj_count, d.created_at "
-                   "FROM detection_records d LEFT JOIN users u ON d.user_id=u.id WHERE d.id=%s")
+                   "d.stats_json, d.boxes_json, d.model_name, d.duration_ms, d.cls_count, d.obj_count, d.created_at, "
+                   "m.name AS model_display_name, "
+                   "(m.id IS NULL AND d.model_name <> '') AS model_deleted "
+                   "FROM detection_records d "
+                   "LEFT JOIN users u ON d.user_id=u.id "
+                   "LEFT JOIN models m ON m.file_name=d.model_name "
+                   "WHERE d.id=%s")
             params = [rid]
             # 越权防护：普通用户只能读自己 user_id 下的记录，管理员不限。
             if session.get("role") != "admin":
@@ -3498,7 +3542,12 @@ def record_detail(rid):
             "conclusion": r["conclusion"],
             "stats": stats,
             "boxes": boxes,
-            "model_name": r["model_name"],
+            # model_name 给前端显示用：优先模型库里的名字（改名后自动更新）；
+            # 模型已经删除就退回记录里存的文件名，再配 model_deleted 让前端标「已删除」。
+            # model_file_name 保留原始文件名，排查"这条记录到底哪个权重跑的"时还有得查。
+            "model_name": (r.get("model_display_name") or r["model_name"] or ""),
+            "model_file_name": r["model_name"] or "",
+            "model_deleted": bool(r.get("model_deleted")),
             "duration_ms": r["duration_ms"],
             "cls_count": r.get("cls_count") or 0,
             "obj_count": r.get("obj_count") or 0,
@@ -4732,6 +4781,68 @@ def verify_password():
         conn.close()
     if not row or not check_password_hash(row["password_hash"], pwd):
         return jsonify({"ok": False, "msg": "密码错误"}), 400
+    return jsonify({"ok": True})
+
+
+# ==================== 用户自己注销账号 ====================
+@app.post("/api/account/close")
+@login_required
+def close_account():
+    """注销当前登录账号（高风险操作，前端有两级弹窗 + 密码核验）。
+
+    为什么要"物理删除用户行"而不是把 status 改成 disabled：
+      全站「用户已注销」这套显示口径就是靠 LEFT JOIN users 找不到人来判定的
+      （历史记录/文章/训练任务的 user_deleted、author_deleted 标志都是这么来的）。
+      所以这里跟管理员删号走同一个口径：DELETE users 行，业务数据全部保留，
+      页面上自动回退到当时的名字快照并打上「用户已注销」标记。
+
+    全设备踢下线也是自动完成的，不用额外改 session_version：
+      用户行删掉后，其它设备下次请求走到 _check_session_valid() 时查不到用户，
+      直接返回 reason=deleted → 401 → 前端统一清本地记录并跳登录页。
+      本设备则在下面主动 session.clear()，让当前会话立刻失效。
+
+    密码必须在同一个事务里核验，防止"核验通过"到"真正删除"之间密码被改掉。
+    """
+    uid = session["user_id"]
+    data = request.get_json(silent=True) or {}
+    pwd = str(data.get("password") or "").strip()
+    if not pwd:
+        return jsonify({"ok": False, "msg": "请输入账号密码以确认注销"}), 400
+
+    conn = db.get_db()
+    try:
+        with conn.cursor() as cur:
+            # 先查密码再删，两步放在同一个连接里，避免中途账号状态变化。
+            cur.execute("SELECT password_hash FROM users WHERE id=%s", (uid,))
+            row = cur.fetchone()
+            if not row:
+                # 账号已经不在了（比如另一台设备刚注销过），按已失效处理。
+                return jsonify({"ok": False, "msg": "账号已不存在", "reason": "deleted"}), 404
+            if not check_password_hash(row["password_hash"], pwd):
+                return jsonify({"ok": False, "msg": "密码错误，注销未执行"}), 400
+            cur.execute("DELETE FROM users WHERE id=%s", (uid,))
+        conn.commit()
+    finally:
+        conn.close()
+
+    # 在线状态是内存里的，不写库；账号没了要从表里移除，否则用户管理页会显示"幽灵在线"。
+    ONLINE_MAP.pop(uid, None)
+
+    # 头像按 uid 固定命名（u{uid}.扩展名），只删本人的，别碰其他人的头像。
+    # 头像属于账号隐私数据，注销后没理由留在服务器上；删不掉也不影响注销结果。
+    try:
+        for fn in os.listdir(AVATAR_DIR):
+            if fn.startswith("u%d." % uid):
+                try:
+                    os.remove(os.path.join(AVATAR_DIR, fn))
+                except OSError:
+                    pass
+    except OSError:
+        pass
+
+    # 本设备立即退出：清掉服务端 session，前端收到 ok 后再清浏览器本地记录并跳登录页。
+    session.clear()
+    logger.info("[account] 用户主动注销 uid=%s", uid)
     return jsonify({"ok": True})
 
 

@@ -437,6 +437,11 @@ input[type=checkbox]:disabled{opacity:.45;cursor:not-allowed}
 .model-card.active{border-color:var(--accent);background:linear-gradient(180deg,rgba(201,152,107,.14),var(--card-2));box-shadow:0 0 0 1px rgba(201,152,107,.25),0 4px 14px rgba(0,0,0,.18)}
 .model-card .mc-head{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:8px}
 .model-card .mc-name{font-size:15px;font-weight:700;color:#f2efe9}
+/* 卡片标题旁的「改名」小入口：平时压暗不抢眼，鼠标移到卡片上才变成强调色。
+   放在名字后面而不是底部按钮区，是因为底部已有「使用/删除/卸载」三个按钮，再加一个会挤成一行小字。 */
+.mc-rename{margin-left:8px;font-size:11px;font-weight:500;color:var(--text-3);cursor:pointer;
+  border-bottom:1px dashed transparent;white-space:nowrap}
+.model-card:hover .mc-rename{color:var(--accent);border-bottom-color:var(--accent)}
 .model-card .mc-tag{font-size:10.5px;font-weight:600;padding:3px 9px;border-radius:4px;letter-spacing:.03em}
 .mc-tag.ready{background:rgba(90,169,108,.15);color:var(--green)}
 .mc-tag.loading{background:rgba(224,145,58,.15);color:var(--orange)}
@@ -455,6 +460,20 @@ input[type=checkbox]:disabled{opacity:.45;cursor:not-allowed}
 .summary-card .eyebrow{font-size:11px}
 .summary-card h4{font-size:17px;font-weight:700;margin-top:6px;color:#f2efe9}
 .archive-tag{font-size:12px;font-weight:600;color:var(--orange);background:rgba(224,145,58,.15);padding:5px 12px;border-radius:6px;white-space:nowrap}
+/* 详情抽屉「使用模型」徽章：复用橙色调，和顶部结论标签同款配色，一眼能看到。
+   margin-left:auto 贴到行的最右侧；模型名再长也 nowrap 不换行，徽章整体向左延伸。
+   flex-shrink:0 防止空间紧张时被压扁；max-width+overflow 兜底极端超长，保证不撑破抽屉。 */
+.detail-model-badge{margin-left:auto;display:inline-flex;align-items:center;gap:7px;flex-shrink:0;
+  max-width:calc(100% - 130px);padding:6px 13px;border-radius:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  font-size:12.5px;font-weight:700;color:var(--orange);background:rgba(224,145,58,.15);border:1px solid rgba(224,145,58,.38)}
+.detail-model-badge-label{font-weight:500;opacity:.85}
+/* 徽章里的模型名：特别长时用省略号截断，给右边的「已删除」小标留位置，别把它挤出抽屉。
+   min-width:0 是关键——flex 子元素默认不肯收缩，少了它 text-overflow 不会生效。 */
+.detail-model-name{min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* 模型已从模型库删除的小标：沿用「用户已注销」那套红字淡红底，和橙色徽章区分开但又不刺眼。
+   flex-shrink:0 保证再挤也完整显示这四个字。 */
+.detail-model-deleted{flex-shrink:0;padding:1px 6px;border-radius:9px;font-size:10px;font-weight:600;
+  color:#e07171;background:rgba(224,113,113,.12);border:1px solid rgba(224,113,113,.28);white-space:nowrap}
 .result-imgs{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:18px}
 .result-imgs figure{margin:0}
 .result-imgs figcaption{font-size:14px;font-weight:600;margin-bottom:8px;color:var(--text-2)}
@@ -1065,6 +1084,25 @@ input[type="range"]:disabled::-moz-range-thumb{background:#888;cursor:not-allowe
 /* ===== 工具栏：危险操作与普通操作分组（D-23）===== */
 .btn-danger{background:rgba(229,115,115,.12);border:1px solid rgba(229,115,115,.45);color:#e57373}
 .btn-danger:hover{background:rgba(229,115,115,.2)}
+.btn-danger:disabled{opacity:.55;cursor:wait}
+
+/* ===== 个人中心 · 注销账号入口 =====
+   注销是不可逆操作，这里刻意用暗红配色 + 放最后一项，和上面"修改资料"形成区分：
+   既能让想注销的人找得到，又不会一眼就误点。hover 才稍微提亮。 */
+.close-account-entry{display:flex;align-items:center;justify-content:space-between;
+  padding:18px 24px;cursor:pointer;border-top:1px solid var(--line);
+  background:rgba(229,115,115,.03);transition:background .15s}
+.close-account-entry:hover{background:rgba(229,115,115,.08)}
+.close-account-entry-title{font-size:15px;font-weight:600;color:#e57373}
+.close-account-entry-desc{font-size:12px;color:var(--text-3);margin-top:2px}
+.close-account-entry .close-account-entry-arrow{color:#e57373;font-size:18px;opacity:.7}
+
+/* 注销警告弹窗：红底提示框说明"不可恢复"，清单逐条列后果，让用户看完再决定。 */
+.close-warn-box{padding:14px 16px;border-radius:8px;line-height:1.7;font-size:13.5px;
+  color:#f0b8b8;background:rgba(229,115,115,.1);border:1px solid rgba(229,115,115,.35);margin-bottom:16px}
+.close-warn-list{margin:0;padding-left:20px;color:var(--text-2);font-size:13px;line-height:1.9}
+.close-warn-list li{margin-bottom:6px}
+.close-warn-list b{color:#e57373;font-weight:600}
 .filter-sep{width:1px;height:18px;background:var(--line-soft);display:inline-block;margin:0 4px}
 .filter-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .filter-actions-spacer{flex:1 1 auto;min-width:8px}

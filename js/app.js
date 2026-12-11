@@ -249,6 +249,41 @@ function openBatchSummary(o){
 }
 
 // ---------- fetch 辅助 ----------
+// ===== 本地残留清理（退出登录 / 登录失效时调用）=====
+// 目的：公用电脑上点退出、或会话过期后，把浏览器本地残留的用户痕迹一并清掉，
+//       避免下一个人打开页面还能看到「记住的账号」「训练偏好」「滚动位置」等。
+// 范围：只清本应用自己写进去的 key，不碰其它站点的数据。
+//   localStorage ：记住的账号(yolo_remember_name)、训练骨架偏好(train_last_backbone)、
+//                  下载锁(yolo_dl_busy_* 前缀)、下载发起者标记(yolo_dl_initiator_* 前缀)
+//   sessionStorage：工业设备ID(_ind_device_id)、token、各视图滚动位置(wb_scroll_* 前缀)
+// 注意：登录 Cookie 由后端 /api/logout 负责清除，这里只管浏览器本地存储这一块。
+//       清设备ID没有副作用——下次用到工业控制时会自动重新生成一个。
+function clearLocalUserData(){
+  // 小工具①：按前缀批量删除某个 Storage 里的 key。
+  // 倒着遍历，是为了避免「边删边索引前移」漏掉后面的项。
+  function dropByPrefix(store, prefix){
+    try{
+      for(var i = store.length - 1; i >= 0; i--){
+        var k = store.key(i);
+        if(k && k.indexOf(prefix) === 0){ store.removeItem(k); }
+      }
+    }catch(e){}
+  }
+  // 小工具②：删单个 key。套 try 是为了防止隐私模式/存储被禁用时抛错中断后续清理。
+  function drop(store, key){ try{ store.removeItem(key); }catch(e){} }
+
+  // —— localStorage：长期留存的偏好和临时锁 ——
+  drop(localStorage, 'yolo_remember_name');         // 登录页「记住账号」存的手机号
+  drop(localStorage, 'train_last_backbone');        // 训练页上次选的骨架网络
+  dropByPrefix(localStorage, 'yolo_dl_busy_');      // 每个记录的下载锁（key 后拼记录 id）
+  dropByPrefix(localStorage, 'yolo_dl_initiator_'); // 下载发起者标记（同上）
+
+  // —— sessionStorage：本次会话的临时状态 ——
+  drop(sessionStorage, '_ind_device_id');           // 工业控制设备ID（下次自动重建）
+  drop(sessionStorage, 'token');                    // Bearer token（若有用到）
+  dropByPrefix(sessionStorage, 'wb_scroll_');       // 各页面的滚动位置记忆
+}
+
 function api(path, opts){
   opts = opts || {};
   opts.credentials = 'same-origin';
@@ -271,6 +306,9 @@ function api(path, opts){
     return r.json().then(function(d){
       if(r.status === 401 && path !== '/api/login' && state.currentUser){
         var reason = (d && d.reason) || '';
+        // 会话失效（过期 / 被踢 / 账号被删等）同样清一遍本地残留，口径和主动退出一致。
+        // 放在跳转登录页之前，保证下一页读到的是干净的本地存储。
+        clearLocalUserData();
         state.currentUser = null;
         var msg = (d && d.msg) || '登录已失效，请重新登录';
         // 改密码(kicked)用橙色警示，其余(过期/满30天/拉黑/删除)用红色
@@ -794,6 +832,9 @@ function doRegister(){
 function logout(){
   confirmDialog('退出登录','确定要退出当前账号吗？', function(){
     api('/api/logout', {method:'POST'}).finally(function(){
+      // 不论后端注销成功与否，本地残留的账号/偏好/临时标记都要清干净，
+      // 避免公用电脑上被下一个人看到（后端注销和本地清理互不依赖）。
+      clearLocalUserData();
       state.currentUser = null;
       go('home');
       toast('已退出登录');
@@ -3666,8 +3707,12 @@ function renderModels(){
     var tagCount = (m.tags && m.tags.length) ? m.tags.length : '—';
     card.innerHTML=
       (state.modelsEditing ? '<div style="margin-bottom:8px"><input type="checkbox" class="model-cb" value="'+m.id+'"'+(state.modelCheckedIds[m.id]?' checked':'')+' onchange="onModelCBClick('+m.id+', this.checked)"></div>' : '')+
-      '<div class="mc-head"><div class="mc-name">'+m.name+'</div>'+tagHtml+'</div>'+
-      '<div class="mc-desc">'+(m.desc||m.file_name)+'<br><span style="color:var(--text-3);font-size:11.5px">'+(m.note||'')+'</span></div>'+
+      // 卡片标题区：模型名 + 改名小入口 + 当前/已加载状态标签。
+      // 名字现在可以管理员自己填，必须转义后再拼 HTML，防止名字里带标签被浏览器当代码执行。
+      '<div class="mc-head"><div class="mc-name">'+escHtml(m.name)+
+        '<span class="mc-rename" title="只改显示名，不影响模型文件，也不改历史记录" onclick="renameModel('+m.id+')">改名</span>'+
+      '</div>'+tagHtml+'</div>'+
+      '<div class="mc-desc">'+escHtml(m.desc||m.file_name)+'<br><span style="color:var(--text-3);font-size:11.5px">'+escHtml(m.note||'')+'</span></div>'+
       '<div class="mc-stats">'+
         '<div>mAP@0.5 <b>'+mapVal+'</b></div>'+
         '<div>参数量 <b>'+paramsVal+'</b></div>'+
@@ -3707,7 +3752,7 @@ function renderModels(){
 function useModel(id){
   var m=state.models.find(function(x){return x.id===id});
   if(!m) return;
-  confirmDialog('切换模型','确定要切换到 <b style="color:var(--accent)">'+m.name+'</b> 吗？新模型加载可能需要几秒钟...', function(){
+  confirmDialog('切换模型','确定要切换到 <b style="color:var(--accent)">'+escHtml(m.name)+'</b> 吗？新模型加载可能需要几秒钟...', function(){
     showLoading('正在加载模型 '+m.name+' ...', 600);
     api('/api/models/switch', {method:'POST', body: JSON.stringify({file_name:m.file_name})})
       .then(function(res){
@@ -3723,7 +3768,7 @@ function useModel(id){
 function unloadModel(id){
   var m=state.models.find(function(x){return x.id===id});
   if(!m) return;
-  confirmDialog('卸载模型','把 <b style="color:var(--accent)">'+m.name+'</b> 从内存卸载？下次使用时会重新加载。', function(){
+  confirmDialog('卸载模型','把 <b style="color:var(--accent)">'+escHtml(m.name)+'</b> 从内存卸载？下次使用时会重新加载。', function(){
     api('/api/models/'+m.file_name+'/unload', {method:'POST'})
       .then(function(res){
         if(res.data.ok){ toast('已卸载 '+m.name); loadModels(); }
@@ -3742,10 +3787,31 @@ function unloadAllModels(){
   });
 }
 
+// ==================== 模型改名 ====================
+// 改的是模型库里的显示名（models.name），不是 models_lib 里的 .pt 文件名。
+// 为什么不动文件名：历史检测记录里存的就是当时的文件名，文件名一改，老记录就查不到对应模型了。
+// 改名后历史详情会实时查模型库拿到新名字，所以不用回填任何历史数据。
+function renameModel(id){
+  var m=state.models.find(function(x){return x.id===id});
+  if(!m) return;
+  // 复用页面统一的输入弹窗，默认值填当前名字，用户改几个字就能保存。
+  promptDialog('模型改名', '新的显示名（最多 128 字，不影响模型文件）', function(newName){
+    if(!newName){ toast('模型名不能为空','warning'); return; }
+    if(newName===m.name) return;   // 没改动就不用白跑一次请求
+    api('/api/models/'+id+'/rename', {method:'POST', body: JSON.stringify({name:newName})})
+      .then(function(res){
+        if(!res.data.ok){ toast(res.data.msg||'改名失败','error'); return; }
+        toast('已改名为 '+newName);
+        loadModels();          // 卡片标题上的名字要变
+        loadCurrentModelBar(); // 顶部「当前模型」那栏也显示名字，一起刷新才不会出现两处不一致
+      }).catch(function(){ toast('改名失败，请稍后重试','error'); });
+  }, m.name);
+}
+
 function deleteModel(id){
   var m=state.models.find(function(x){return x.id===id});
   if(!m) return;
-  confirmDialog('删除模型','确定要删除 '+m.name+' 吗？', function(){
+  confirmDialog('删除模型','确定要删除 '+escHtml(m.name)+' 吗？', function(){
     api('/api/models/'+id, {method:'DELETE'}).then(function(res){
       if(res.data.ok){ toast('模型已删除'); loadModels(); }
       else toast(res.data.msg||'删除失败', 'error');
@@ -7960,23 +8026,30 @@ document.getElementById('prompt-input').addEventListener('keydown',function(e){
 //   找不到就直接 return——工作台卡片的 id 常常不在历史页当前页里，于是出现「点了没反应」，
 //   而且跟用户上次翻到历史页第几页有关，所以时好时坏。
 // 现在拆成两段：openDetail 负责「拿到这条完整记录」，renderDetailDrawer 负责「把记录画进抽屉」。
-//   历史页点详情：本地 state.records 里就有，直接渲染，保持原来的速度。
-//   工作台点卡片：本地没有，按 id 调后端新接口 /api/record/<id>/detail 取完整数据再渲染。
+//   历史页点详情：本地 state.records 里就有，先用它把抽屉秒开。
+//   工作台点卡片：本地没有，按 id 调后端新接口取完整数据再画。
+// 关键：不管本地有没有，都要去后端取一次。模型显示名和「已删除」标记是实时查模型库的，
+//   本地缓存里存的是历史页加载那一刻的旧数据，模型改过名或被删掉后不会自动更新，必须取回来覆盖。
+var _detailReqSeq = 0;  // 连点多条记录时只认最后一次请求，防止旧响应回来把新抽屉盖掉
 function openDetail(rid){
-  // 先找本地缓存（历史页刚加载过的数据），命中就走快速路径，不发请求。
+  var seq = ++_detailReqSeq;
+  // 命中本地缓存就先画出来，用户不用干等网络；接口回来后会用新数据覆盖一遍。
   var r = (state.records||[]).find(function(x){return String(x.id)===String(rid)});
-  if(r){ renderDetailDrawer(r); return; }
-  // 本地没有（典型场景：工作台「最近检测」卡片）→ 按 id 去后端取一条完整记录。
-  // 注意这里的字段必须和历史页一致（boxes/stats/图片视频地址都带齐），否则抽屉会打开成残的。
+  if(r) renderDetailDrawer(r);
+  // 按 id 去后端取一条完整记录：工作台卡片靠它才有数据，历史页靠它拿到最新的模型名。
+  // 字段必须和历史页一致（boxes/stats/图片视频地址都带齐），否则抽屉会打开成残的。
   api('/api/record/' + rid + '/detail').then(function(res){
+    if(seq !== _detailReqSeq) return;  // 用户已经点了别的记录，这次结果过期了，直接丢掉
     if(!res.data.ok || !res.data.record){
-      toast((res.data && res.data.msg) || '这条记录已不存在或无权查看', 'warning');
+      // 本地已经画出正常内容就不再弹错，免得用户看着抽屉还收到报错提示。
+      if(!r) toast((res.data && res.data.msg) || '这条记录已不存在或无权查看', 'warning');
       return;
     }
     renderDetailDrawer(res.data.record);
   }).catch(function(){
+    if(seq !== _detailReqSeq) return;
     // 取数失败（网络断 / 超时）也要给提示，别让用户以为又是「点了没反应」。
-    toast('详情加载失败，请稍后重试', 'warning');
+    if(!r) toast('详情加载失败，请稍后重试', 'warning');
   });
 }
 // 纯渲染：把一条完整记录画进详情抽屉。不查数据、不依赖 state.records，
@@ -7985,6 +8058,10 @@ function renderDetailDrawer(r){
   if(!r) return;
   document.getElementById('detail-time').textContent = '检测时间：' + r.created_at;
   document.getElementById('detail-filename').textContent = r.image_name || '(视频)';
+  // 所属用户 + 用户编号：和历史页/工作台同一套口径——名字取实时名（改名自动更新），
+  // 圆括号里是恒定不变的 user_code，账号已注销时自动带红标。复用 userLabel 保证全站一致。
+  document.getElementById('detail-user').innerHTML =
+    '所属用户：' + userLabel(r.username, r.user_code, r.user_deleted);
   // 图片 or 视频
   var isVideo = (r.result_url || '').toLowerCase().endsWith('.mp4') || (r.image_name||'').toLowerCase().endsWith('.mp4');
   // 结论：与检测页共用同一套统一模板（历史记录无帧数字段，视频时自动省略「共 F 帧」段）
@@ -7997,9 +8074,21 @@ function renderDetailDrawer(r){
   var resVideo = document.getElementById('detail-result-video');
   document.getElementById('detail-result-cap').textContent = isVideo ? '标注视频' : '结果图';
   // 「点下载时才现场把框绘制进去」属实现说明，只留代码注释不进页面（与检测页下载按钮口径一致）
+  // 下载行 = 左边下载按钮 + 右边「使用模型」徽章。
+  // 名字取后端实时查模型库的结果：管理员给模型改名后，这里跟着显示新名字，而不是记录里存的文件名。
+  // 模型已经从库里删掉时，后端会回退成检测当时的名字并带 model_deleted=true，这里补一个「已删除」小标说清楚。
+  // 名字是管理员可自定义的文本，拼进 HTML 前必须转义（防 XSS）；空名字显示「未知」。
+  var modelName = r.model_name || '未知';
+  var modelDeletedTag = r.model_deleted
+    ? '<span class="detail-model-deleted" title="模型已从模型库删除，这里显示的是检测当时的名字">已删除</span>'
+    : '';
+  var modelBadge =
+    '<span class="detail-model-badge" title="' + (r.model_deleted ? '该模型已删除，显示检测时的名字' : '本条记录检测时使用的模型') + '">' +
+    '<span class="detail-model-badge-label">使用模型</span>' +
+    '<span class="detail-model-name">' + escHtml(modelName) + '</span>' + modelDeletedTag + '</span>';
   document.getElementById('detail-download-wrap').innerHTML =
     '<button class="btn btn-ghost btn-sm" onclick="downloadMarked(' + r.id + ', this)">下载标注' +
-    (isVideo ? '视频' : '图片') + '</button>';
+    (isVideo ? '视频' : '图片') + '</button>' + modelBadge;
   if(isVideo){
     // 左列：原视频本体（磁盘上不再有封面帧）。两个视频都自动循环播放并同步进度
     origCap.textContent = '原视频';
@@ -9272,6 +9361,51 @@ function openModal(id){
   if(id==='phone-modal') loadCaptcha('phone');
   if(id==='pw-modal-new') loadCaptcha('pw');
 }
+// ==================== 注销账号（两级弹窗） ====================
+// 第一级：打开警告弹窗，把注销后果一次性说清楚，让用户先看明白再决定。
+// 注意每次都清空密码框，防止上一次输到一半的密码残留到下一次。
+function openCloseAccountWarn(){
+  document.getElementById('close-account-pwd').value = '';
+  openModal('close-account-warn-modal');
+}
+// 第一级点「我已了解，继续」→ 关掉警告弹窗，打开第二级密码核验弹窗。
+function gotoCloseAccountPwd(){
+  closeModal('close-account-warn-modal');
+  document.getElementById('close-account-pwd').value = '';
+  openModal('close-account-pwd-modal');
+  // 稍等弹窗动画结束再聚焦，输入框才能稳定拿到焦点。
+  setTimeout(function(){ document.getElementById('close-account-pwd').focus(); }, 120);
+}
+// 第二级点「确认注销」：把密码交给后端核验，通过后才真正删除账号。
+function confirmCloseAccount(){
+  var pwd = document.getElementById('close-account-pwd').value;
+  if(!pwd){ toast('请输入账号密码以确认注销', 'warning'); return; }
+  var btn = document.getElementById('close-account-ok');
+  if(btn){ btn.disabled = true; btn.textContent = '正在注销...'; }
+  api('/api/account/close', {method:'POST', body: JSON.stringify({password:pwd})})
+    .then(function(res){
+      if(!res.data.ok){
+        // 密码错了要能重试：提示错误、清空输入框、恢复按钮，弹窗保持打开。
+        if(btn){ btn.disabled = false; btn.textContent = '确认注销'; }
+        toast(res.data.msg || '注销失败', 'error');
+        document.getElementById('close-account-pwd').value = '';
+        document.getElementById('close-account-pwd').focus();
+        return;
+      }
+      // 注销成功：服务端已经删了用户行并清了 session。
+      // 浏览器这边把本地残留一并清掉（记住账号/偏好/下载锁/设备ID等），
+      // 口径和主动退出登录、登录失效完全一致，然后回登录页。
+      closeModal('close-account-pwd-modal');
+      clearLocalUserData();
+      state.currentUser = null;
+      go('login');
+      toast('账号已注销，所有设备均已退出登录', 'success');
+    }).catch(function(){
+      if(btn){ btn.disabled = false; btn.textContent = '确认注销'; }
+      toast('注销失败，请稍后重试', 'error');
+    });
+}
+
 function verifyBarkPwd(cb){
   var pwd = document.getElementById('bark-pwd-input').value;
   if(!pwd){ toast('请输入账号密码', 'warning'); return; }
