@@ -219,6 +219,15 @@ table.data th{background:var(--card-2);color:var(--text-2);font-weight:600;font-
 table.data tr:last-child td{border-bottom:none}
 table.data td{color:var(--text)}
 table.data td.text-left, table.data th.text-left{text-align:left}
+/* 公告管理表格的标题/摘要列：内容强制单行，超出列宽的部分用省略号（…）显示。
+   配合 colgroup 定宽生效；完整文字放在 title 属性里，鼠标悬停可查看全文。 */
+table.data td.art-ellipsis{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 公告管理表格的操作列：默认单元格左右各 16px 内边距太宽，两个操作链接会被挤到换行。
+   这里把这列的左右内边距收紧、去掉链接之间的右边距、并强制不换行，
+   让「编辑 下线」稳定排成一行；只在带 art-ops-col 的单元格上生效，不影响其它表格。 */
+table.data td.art-ops-col{padding-left:6px;padding-right:6px;white-space:nowrap}
+table.data td.art-ops-col .op-link{margin-right:8px}
+table.data td.art-ops-col .op-link:last-child{margin-right:0}
 table.data .op-link{color:var(--accent);cursor:pointer;margin-right:14px;font-weight:500}
 table.data .op-link:hover{text-decoration:underline}
 table.data .op-del{color:var(--red);cursor:pointer;font-weight:500}

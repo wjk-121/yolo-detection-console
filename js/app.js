@@ -572,8 +572,8 @@ function loadExtModules(){
         '<div class="ext-poster-icon"><svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></div>' +
         '<div class="ext-poster-tag">已上线</div>' +
         '<div class="ext-poster-info">' +
-        '<div class="ext-poster-title">'+m.name+'</div>' +
-        '<div class="ext-poster-desc">'+m.desc+'</div>' +
+        '<div class="ext-poster-title">'+escHtml(m.name)+'</div>' +
+        '<div class="ext-poster-desc">'+escHtml(m.desc)+'</div>' +
         '<div class="ext-poster-enter">进入模块 →</div>' +
         '</div></div>';
     });
@@ -869,7 +869,7 @@ function onImagePicked(input){
   state.selectedImageFile = f;
   state.selectedImageName = f.name;
   document.getElementById('image-dropzone-text').innerHTML =
-    '已选择：<span class="hl">'+f.name+'</span>（'+(f.size/1024).toFixed(0)+' KB）';
+    '已选择：<span class="hl">'+escHtml(f.name)+'</span>（'+(f.size/1024).toFixed(0)+' KB）';
   setImageFileHint(f);
   refreshDetectEnabled();
 }
@@ -896,11 +896,32 @@ function setImageFileHint(f){
       '<span class="fsize">'+(f.size/1024).toFixed(0)+' KB</span></div>';
 }
 
-// 极简 HTML 转义：文件名来自用户磁盘，拼 innerHTML 前必须转义（D-13 起新增渲染点）
+// 极简 HTML 转义：把动态文字拼进 innerHTML 之前必须过一遍，防 HTML 注入/XSS。
+// 覆盖 5 个危险字符：& 先转（否则会把后面转出来的实体再次吃掉），然后是 < > " '。
+// 用途：普通文本位置（标签之间、普通属性），比如 <td>'+escHtml(name)+'</td>。
 function escHtml(v){
   return String(v == null ? '' : v)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+// 专门给「拼进 onclick="fn('这里是字符串')" 里的参数」用的转义（XSS 加固）。
+// 为什么 escHtml 不够：onclick 里的值是「JS 字符串」，浏览器会先做一次 HTML 解码，
+// 再交给 JS 解析。光转 HTML 挡不住反斜杠 \ 和换行（比如传进来的名字里带
+//   ');alert(1);// 
+// 就会把函数括号闭合掉执行任意代码）。所以两步走：
+//   ① 先按 JS 字符串规则转义：反斜杠、单引号、换行/回车/行分隔符都加反斜杠；
+//   ② 再按 HTML 属性规则转义（escHtml），把引号/尖括号变成实体。
+// 只用于 onclick/onchange 这类内联事件里的字符串参数；普通文本别用它，会多出反斜杠。
+function escAttrJs(v){
+  var s = String(v == null ? '' : v)
+    .replace(/\\/g, '\\\\')        // 反斜杠最先转，否则会和其它转义互相干扰
+    .replace(/'/g, "\\'")          // 单引号：外层用的是 fn('...')，必须转义
+    .replace(/\n/g, '\\n')         // 换行：JS 字符串里不能出现真实换行
+    .replace(/\r/g, '\\r')         // 回车同上
+    .replace(/\u2028/g, '\\u2028') // 行分隔符：JS 里也算换行符
+    .replace(/\u2029/g, '\\u2029');// 段分隔符同上
+  return escHtml(s);               // 最后再走 HTML 属性转义（把 ' 变成 &#39; 等）
 }
 // ===== 统一用户标识（单一数据源展示层）=====
 // 所有显示用户名的地方都走这个函数，生成一致的 HTML：
@@ -1203,7 +1224,7 @@ function renderImageResult(d){
     tbody.innerHTML='';
     (d.boxes||[]).forEach(function(b){
       var tr=document.createElement('tr');
-      tr.innerHTML='<td>'+b.cls_name+'</td><td>'+b.conf+'</td><td>'+
+      tr.innerHTML='<td>'+escHtml(b.cls_name)+'</td><td>'+b.conf+'</td><td>'+
         b.x1+', '+b.y1+', '+b.x2+', '+b.y2+'</td>';
       tbody.appendChild(tr);
     });
@@ -1655,7 +1676,7 @@ function onVideoPicked(input){
     }
     state.selectedVideoFile=f;
     document.getElementById('video-dropzone-text').innerHTML =
-      '已选择：<span class="hl">'+f.name+'</span>（'+(f.size/1024/1024).toFixed(1)+' MB）';
+      '已选择：<span class="hl">'+escHtml(f.name)+'</span>（'+(f.size/1024/1024).toFixed(1)+' MB）';
     setVideoFileHint(f);
     refreshDetectEnabled();
   });
@@ -1666,7 +1687,7 @@ function setVideoFileHint(f){
   var el = document.getElementById('video-file-hint');
   if(!el) return;
   el.innerHTML = f
-    ? '<div class="queue-item"><span class="dot"></span><span>'+f.name+' — '+((f.size/1024/1024).toFixed(1))+' MB</span></div>'
+    ? '<div class="queue-item"><span class="dot"></span><span>'+escHtml(f.name)+' — '+((f.size/1024/1024).toFixed(1))+' MB</span></div>'
     : '<div style="color:var(--text-2);font-size:13px;padding:8px 0">尚未选择视频</div>';
 }
 function runVideoDetect(){
@@ -1735,7 +1756,7 @@ function runVideoDetect(){
         tbody.innerHTML='';
         (d.boxes||[]).forEach(function(b){
           var tr=document.createElement('tr');
-          tr.innerHTML='<td>'+b.cls_name+'</td><td>'+b.conf+'</td><td>'+
+          tr.innerHTML='<td>'+escHtml(b.cls_name)+'</td><td>'+b.conf+'</td><td>'+
             b.x1+', '+b.y1+', '+b.x2+', '+b.y2+'</td>';
           tbody.appendChild(tr);
         });
@@ -1797,7 +1818,7 @@ function onBatchImagesPicked(input){
   state.batchImageFiles.forEach(function(f){
     var div = document.createElement('div');
     div.className = 'file-item';
-    div.innerHTML = '<span class="fname">'+f.name+'</span><span class="fsize">'+(f.size/1024).toFixed(0)+' KB</span>';
+    div.innerHTML = '<span class="fname">'+escHtml(f.name)+'</span><span class="fsize">'+(f.size/1024).toFixed(0)+' KB</span>';
     list.appendChild(div);
   });
 }
@@ -1913,7 +1934,7 @@ function renderBatchItem(){
       tbody.innerHTML='';
       (it.boxes||[]).forEach(function(b){
         var tr=document.createElement('tr');
-        tr.innerHTML='<td>'+b.cls_name+'</td><td>'+b.conf+'</td><td>'+
+        tr.innerHTML='<td>'+escHtml(b.cls_name)+'</td><td>'+b.conf+'</td><td>'+
           b.x1+', '+b.y1+', '+b.x2+', '+b.y2+'</td>';
         tbody.appendChild(tr);
       });
@@ -2014,7 +2035,7 @@ function onBatchVideosPicked(input){
       var div = document.createElement('div');
       div.className = 'queue-item';
       div.id = 'bvq-'+i;
-      div.innerHTML = '<span class="dot"></span><span>'+f.name+' — 等待中</span>';
+      div.innerHTML = '<span class="dot"></span><span>'+escHtml(f.name)+' — 等待中</span>';
       queue.appendChild(div);
     });
   });
@@ -2894,7 +2915,7 @@ function _vizRenderLegend(card, list, total){
     var pct = (x.count / total * 100).toFixed(2);   // 与环形 {d}%（默认 2 位小数）统一精度
     return '<div class="viz-lg-item" style="--lg-i:' + i + '">'+
       '<span class="viz-lg-dot" style="background:' + x.color + '"></span>'+
-      '<span class="viz-lg-txt">' + x.name + ' <b>' + x.count + '</b>（' + pct + '%）</span>'+
+      '<span class="viz-lg-txt">' + escHtml(x.name) + ' <b>' + x.count + '</b>（' + pct + '%）</span>'+
       '</div>';
   }).join('');
   if(list.length > _VIZ_PIE_MAX){
@@ -4048,7 +4069,7 @@ function renderHistory(){
       '<td><span class="file-name-cell" title="'+escHtml(fname)+'">'+escHtml(fname)+'</span></td>'+
       '<td class="hide-mobile">'+userCellHtml+'</td>'+
       '<td class="hide-mobile user-code-cell">'+codeCellHtml+'</td>'+
-      '<td class="hide-mobile">'+r.conclusion+'</td>'+
+      '<td class="hide-mobile">'+escHtml(r.conclusion)+'</td>'+
       '<td class="hide-mobile">'+statParts.join(', ')+'</td>'+
       '<td class="hide-mobile">'+r.created_at+'</td>'+
       '<td><span class="op-link" onclick="openDetail('+r.id+')">详情</span> '+
@@ -6967,7 +6988,7 @@ function openFollowPicker(cls){
   t.textContent = '配置「' + cls + '」的跟随类别';
   var sub = document.createElement('div');
   sub.style.cssText = 'font-size:11.5px;color:var(--text-3);line-height:1.7;margin-bottom:12px';
-  sub.innerHTML = '勾选的类别必须与 <b style="color:var(--text-2)">' + cls + '</b> ' +
+  sub.innerHTML = '勾选的类别必须与 <b style="color:var(--text-2)">' + escHtml(cls) + '</b> ' +
     '<b style="color:var(--text-2)">同一帧同时出现</b>，本类才参与触发判定。' +
     '可多选，范围含未在上方「类别选择」中勾选的类别；留空表示不跟随。';
   var listWrap = document.createElement('div');
@@ -7168,7 +7189,7 @@ function indShowAlarm(cls, conf){
   }
   var bar = document.getElementById('ind-alarm-bar');
   if(bar){
-    bar.innerHTML = '⚠ 检测到 <b>' + cls + '</b>（置信度 ' + conf.toFixed(2) +
+    bar.innerHTML = '⚠ 检测到 <b>' + escHtml(cls) + '</b>（置信度 ' + conf.toFixed(2) +
                  '）· 仅报警，未执行分拣';
     bar.style.display = '';
   }
@@ -7513,7 +7534,7 @@ function indLoadSortStats(){
           div.style.cssText = 'flex:1 1 calc(50% - 5px)' + (cls ? '' : ';opacity:.45');
           var label = cls || '未选择';
           var val = cls ? ((res.by_class && res.by_class[cls]) || 0) : '—';
-          div.innerHTML = '<div class="m-lbl">'+label+'</div><div class="m-val">'+val+'</div><div class="m-sub">'+(cls?'件':'待选')+'</div>';
+          div.innerHTML = '<div class="m-lbl">'+escHtml(label)+'</div><div class="m-val">'+escHtml(val)+'</div><div class="m-sub">'+(cls?'件':'待选')+'</div>';
           box.appendChild(div);
         }
       }
@@ -8135,7 +8156,7 @@ function renderDetailDrawer(r){
   var sw = document.getElementById('detail-stats-wrap');
   var chips = [];
   for(var cls in r.stats){
-    chips.push('<span style="display:inline-block;padding:4px 12px;margin:0 6px 6px 0;border-radius:14px;background:rgba(201,152,107,.12);color:var(--accent);font-size:13px">'+cls+'：'+r.stats[cls]+'</span>');
+    chips.push('<span style="display:inline-block;padding:4px 12px;margin:0 6px 6px 0;border-radius:14px;background:rgba(201,152,107,.12);color:var(--accent);font-size:13px">'+escHtml(cls)+'：'+escHtml(r.stats[cls])+'</span>');
   }
   sw.innerHTML = chips.length
     ? '<div style="font-size:13px;color:var(--text-3);margin-bottom:6px">统计信息</div>'+chips.join('')
@@ -8147,7 +8168,7 @@ function renderDetailDrawer(r){
   tbody.innerHTML = '';
   (r.boxes||[]).forEach(function(b){
     var tr = document.createElement('tr');
-    tr.innerHTML = '<td>'+b.cls_name+'</td><td>'+b.conf+'</td><td>'+
+    tr.innerHTML = '<td>'+escHtml(b.cls_name)+'</td><td>'+b.conf+'</td><td>'+
       b.x1+', '+b.y1+', '+b.x2+', '+b.y2+'</td>';
     tbody.appendChild(tr);
   });
@@ -8891,7 +8912,7 @@ function renderUsers(){
     var dis = state.usersEditing ? '' : 'disabled';
     tr.innerHTML =
       '<td class="cb-col"><input type="checkbox" class="user-cb" value="'+u.id+'"'+(state.usersCheckedIds[u.id]?' checked':'')+' '+dis+' onchange="onUserCBClick('+u.id+', this.checked)"></td>'+
-      '<td>'+u.username+'</td>'+
+      '<td>'+escHtml(u.username)+'</td>'+
       '<td class="hide-mobile" style="font-family:monospace;color:var(--text-2)">'+(u.phone||'—')+'</td>'+
       '<td class="hide-mobile" style="font-family:monospace;color:var(--text-2)">'+(u.user_code||'—')+'</td>'+
       '<td class="hide-mobile">'+roleText+'</td>'+
@@ -8938,7 +8959,7 @@ function resetUserFilter(){
   toast('筛选已重置');
 }
 function delUser(id, name){
-  confirmDialog('删除用户','确定要删除用户 <b style="color:var(--accent)">'+name+'</b> 吗？', function(){
+  confirmDialog('删除用户','确定要删除用户 <b style="color:var(--accent)">'+escHtml(name)+'</b> 吗？', function(){
     var token = sessionStorage.getItem('token');
     fetch(API + '/api/users/'+id, {method:'DELETE', credentials:'same-origin',
       headers: token?{'Authorization':'Bearer '+token}:{}})
@@ -9011,19 +9032,35 @@ function renderArticles(){
     else { stText = '草稿'; stColor = 'var(--text-3)'; }
     var nextSt = a.status === 'published' ? 'offline' : 'published';
     var opTxt = a.status === 'published' ? '下线' : '上线';
+    // 发布人 / 用户编号：和历史页同一套口径，数据由后端 /api/articles JOIN users 带出来。
+    // 注销作者：名字带删除线但不在名字格挂标签，标签放到编号列，避免两格都出现「用户已注销」。
+    var authorCellHtml, codeCellHtml;
+    if(a.author_deleted){
+      authorCellHtml = '<span class="user-label is-deleted" title="该用户账号已注销，显示的是当时的名字">'+escHtml(a.author||'未知用户')+'</span>';
+      codeCellHtml = '<span class="user-deleted-tag" title="作者账号已注销，无用户编号">用户已注销</span>';
+    }else{
+      authorCellHtml = userLabel(a.author||'系统', '', false);
+      codeCellHtml = a.author_code ? escHtml(a.author_code) : '—';
+    }
     tr.innerHTML =
       '<td class="cb-col"><input type="checkbox" class="article-cb" value="'+a.id+'"'+(state.articlesCheckedIds[a.id]?' checked':'')+' '+dis+' onchange="onArticleCBClick('+a.id+', this.checked)"></td>'+
-      '<td title="'+a.title+'">'+(a.title||'').slice(0,40)+'</td>'+
-      '<td class="hide-mobile">'+(a.summary||'').slice(0,60)+'</td>'+
+      // 标题和摘要都交给 CSS 做单行省略号（art-ellipsis），不再按字数硬截断；
+      // title 属性保留完整文字，鼠标悬停可看全文。
+      '<td class="art-ellipsis" title="'+escHtml(a.title||'')+'">'+escHtml(a.title||'')+'</td>'+
+      '<td class="hide-mobile art-ellipsis" title="'+escHtml(a.summary||'')+'">'+escHtml(a.summary||'')+'</td>'+
       '<td><span style="color:'+stColor+'">'+stText+'</span></td>'+
+      '<td class="hide-mobile">'+authorCellHtml+'</td>'+
+      '<td class="hide-mobile user-code-cell">'+codeCellHtml+'</td>'+
       '<td class="hide-mobile">'+(a.updated_at||a.created_at||'')+'</td>'+
-      '<td><span class="op-link" onclick="openArticleModal('+a.id+')">编辑</span> '+
+      // 操作列：加 art-ops-col 类，CSS 里强制不换行 + 缩小内边距/链接间距，
+      // 防止「编辑 下线」两个链接在窄列里被挤到第二行。
+      '<td class="art-ops-col"><span class="op-link" onclick="openArticleModal('+a.id+')">编辑</span>'+
         '<span class="op-link" onclick="setArticleStatus('+a.id+', \''+nextSt+'\')">'+opTxt+'</span></td>';
     tbody.appendChild(tr);
   });
   if(!rows.length){
     var tdE = document.createElement('td');
-    tdE.colSpan = 6; tdE.style.padding = '0';
+    tdE.colSpan = 8; tdE.style.padding = '0';   // 表格加了发布人/编号两列，共 8 列，空态要横跨全部
     // 跟反馈页/历史检测页一个口径：筛选没结果时给「重置筛选」，别让用户误以为一篇都没有。
     // 只有搜索框有词、或状态下拉不是「全部」，才算筛过；否则就是真没文章，引导去写第一篇。
     var articleFiltered = !!(kw || st !== 'all');
@@ -9293,7 +9330,7 @@ function loadDashStats(){  api('/api/stats').then(function(res){
           '<div class="record-user">'+who+'</div>'+
         '</div>'+
         '<div class="record-name" title="'+escHtml(fname)+'"><span class="record-name-cell">'+escHtml(fname)+'</span></div>'+
-        '<div class="record-concl">'+(r.conclusion||'')+'</div></div>';
+        '<div class="record-concl">'+escHtml(r.conclusion||'')+'</div></div>';
     }).join('');
   });
 }
@@ -9550,7 +9587,8 @@ function fbMsgBubble(m){
   return '<div style="display:flex;justify-content:'+(isMe?'flex-end':'flex-start')+';margin:10px 0;">' +
     '<div style="max-width:80%;padding:10px 14px;border-radius:12px;background:'+(isMe?'var(--accent,#d4a05c)':'var(--card)')+';color:'+(isMe?'#fff':'var(--text-1)')+';">' +
     '<div style="font-size:11px;opacity:.7;margin-bottom:3px;">'+label+' · '+m.created_at+'</div>' +
-    (m.content ? '<div style="font-size:13px;line-height:1.6;white-space:pre-wrap;">'+m.content+'</div>' : '') +
+    // 对话消息正文由用户输入，必须转义后再拼 HTML（pre-wrap 仍保留换行效果）
+    (m.content ? '<div style="font-size:13px;line-height:1.6;white-space:pre-wrap;">'+escHtml(m.content)+'</div>' : '') +
     imgH + '</div></div>';
 }
 function loadMyFeedback(){
@@ -9611,10 +9649,10 @@ function renderMyFeedback(){
     var newBadge = hasNewReply ? '<span style="margin-left:8px;font-size:11px;background:#e74c3c;color:#fff;padding:2px 8px;border-radius:10px;font-weight:600;">新回复</span>' : '';
     return '<div style="padding:14px;border-bottom:1px solid var(--line);" data-fb-id="'+f.id+'">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;">' +
-      '<div style="font-weight:600;color:var(--text-1);">'+f.title+newBadge+'</div>' +
+      '<div style="font-weight:600;color:var(--text-1);">'+escHtml(f.title)+newBadge+'</div>' +
       '<span class="fb-status-slot">'+st+'</span></div>' +
       '<div style="font-size:12px;color:var(--text-3);margin-top:4px;">'+fbCategoryText(f.category)+' · '+f.created_at+'</div>' +
-      (f.content ? '<div style="font-size:13px;color:var(--text-2);margin-top:6px;white-space:pre-wrap;">'+f.content+'</div>' : '') +
+      (f.content ? '<div style="font-size:13px;color:var(--text-2);margin-top:6px;white-space:pre-wrap;">'+escHtml(f.content)+'</div>' : '') +
       fbImgHtml(f.images, 60) +
       '<div style="margin-top:10px;display:flex;gap:8px;align-items:center;"><button class="btn btn-ghost" style="font-size:12px;padding:5px 12px;" onclick="openFbUserMsg('+f.id+')">查看对话 / 补充</button>' +
       '<button class="btn btn-ghost" style="font-size:12px;padding:5px 12px;color:#e74c3c;border-color:#e74c3c;" onclick="deleteMyFeedback('+f.id+')">删除</button></div>' +
@@ -9732,6 +9770,36 @@ function deleteMyFeedback(fid){
   });
 }
 
+// ==================== 管理员删除反馈 ====================
+// 规则：用户账号还在时，管理员无权删他的反馈；只有账号已注销（user_deleted=true）
+// 才能删。前端先按 user_deleted 拦截并给出说明，后端删除接口还会再查一次库兜底，
+// 防止有人绕过前端直接调接口。
+// 注意和 deleteMyFeedback 区分：那个是"用户删自己的"，任何时候都能删；这个是"管理员删别人的"。
+function deleteAdminFeedback(fid){
+  var f = (state.allFeedbacks||[]).find(function(x){return x.id===fid;});
+
+  // 提交人账号还在 → 直接弹拦截说明，不发删除请求
+  if(f && !f.user_deleted){
+    toast('当前暂无权删用户的反馈提交记录，需等用户主动注销账号后才能删', 'warning', 5200);
+    return;
+  }
+
+  confirmDialog('删除反馈',
+    '确定要删除这条反馈吗？<br><span style="color:#e74c3c;font-size:13px;">该用户账号已注销，删除将同时清除全部对话记录和已上传的截图，此操作不可恢复。</span>',
+    function(){
+      api('/api/feedback/'+fid, {method:'DELETE'}).then(function(res){
+        if(res.data.ok){
+          closeModal('fb-detail-modal');
+          toast('反馈及配图已删除', 'success');
+          loadAdminFeedback();          // 刷新管理列表
+        } else {
+          // 后端兜底拦截（比如列表数据过时、账号其实没注销）也照原样弹给用户看
+          toast(res.data.msg || '删除失败', 'error');
+        }
+      });
+    });
+}
+
 function loadAdminFeedback(){
   var st = (document.getElementById('fb-admin-status')||{value:''}).value;
   var kw = (document.getElementById('fb-admin-search')||{value:''}).value.trim();
@@ -9818,10 +9886,12 @@ function renderAdminFeedback(){
       '<td class="hide-mobile" style="font-size:13px;color:var(--text-2);">'+(f.user_code||'—')+'</td>' +
       '<td class="hide-mobile" style="font-size:13px;color:var(--text-2);">'+(f.user_phone||'—')+'</td>' +
       '<td class="hide-mobile">'+fbCategoryText(f.category)+'</td>' +
-      '<td style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+f.title+'</td>' +
+      // 标题列：宽度交给 colgroup（27%），文字用统一省略号样式，title 属性保留全文供悬停查看。
+      // 之前 inline 的 max-width:220px 在 fixed 布局里不顶用，列宽实际由 colgroup 决定。
+      '<td class="art-ellipsis" title="'+escHtml(f.title||'')+'">'+escHtml(f.title||'')+'</td>' +
       '<td class="fb-status-cell">'+fbStatusBadge(f.status)+'</td>' +
       '<td class="hide-mobile" style="font-size:13px;color:var(--text-2);">'+f.created_at+'</td>' +
-      '<td><span class="op-link" onclick="openFeedbackDetail('+f.id+')">查看/回复</span></td>' +
+      '<td class="art-ops-col"><span class="op-link" onclick="openFeedbackDetail('+f.id+')">查看/回复</span></td>' +
       '</tr>';
   }).join('');
   renderAdminFeedbackPager();
@@ -9834,8 +9904,8 @@ function openFeedbackDetail(fid){
   state._fbAdminImages = [];
   var body = '<div style="margin-bottom:10px;">' +
     '<div style="font-size:12px;color:var(--text-3);">提交者：'+userLabel(f.username, f.user_code, f.user_deleted)+' · '+fbCategoryText(f.category)+' · '+f.created_at+'</div>' +
-    '<h4 style="font-size:16px;margin:6px 0;color:var(--text-1);">'+f.title+'</h4>' +
-    (f.content ? '<div style="font-size:13px;color:var(--text-2);line-height:1.6;white-space:pre-wrap;">'+f.content+'</div>' : '') +
+    '<h4 style="font-size:16px;margin:6px 0;color:var(--text-1);">'+escHtml(f.title)+'</h4>' +
+    (f.content ? '<div style="font-size:13px;color:var(--text-2);line-height:1.6;white-space:pre-wrap;">'+escHtml(f.content)+'</div>' : '') +
     fbImgHtml(f.images, 70) +
     '<div id="fb-msgs-'+f.id+'" style="max-height:280px;overflow-y:auto;margin-top:6px;"></div>' +
     '</div>' +
@@ -9856,8 +9926,12 @@ function openFeedbackDetail(fid){
     '<label for="fb-reply-notify" style="font-size:13px;color:var(--text-2);cursor:pointer;">同时通过 Bark 通知用户</label></div>' +
     '</div>';
   document.getElementById('fb-detail-body').innerHTML = body;
+  // 底部按钮区：关闭 / 删除反馈（红色）/ 发送回复。
+  // 删除按钮对所有反馈都显示，点进去由 deleteAdminFeedback 判断提交人是否注销：
+  // 账号还在 → 弹拦截说明；账号已注销 → 走正常删除确认。规则在后端也会再校验一遍。
   document.getElementById('fb-detail-foot').innerHTML =
     '<button class="btn btn-ghost" onclick="closeModal(\'fb-detail-modal\')">关闭</button>' +
+    '<button class="btn btn-ghost" style="color:#e57373;border-color:#5a3a3a" onclick="deleteAdminFeedback('+fid+')">删除反馈</button>' +
     '<button class="btn btn-primary" onclick="submitFeedbackReply('+fid+')">发送回复</button>';
   openModal('fb-detail-modal');
   if(!state._fbMsgLoaded) state._fbMsgLoaded = {};
@@ -10634,7 +10708,8 @@ function initTrainMeta(){
     if(!sel) return;
     sel.innerHTML='<option value="" disabled selected>请选择数据集</option>'+
       trainDatasets.map(function(d){
-        return '<option value="'+d.name+'">'+d.name+' · '+d.train_count+'/'+d.val_count+' · '+d.num_classes+'类（'+d.classes.join('/')+'）</option>';
+        // 数据集名/类别名来自磁盘目录，可能带引号尖括号，value 属性和显示文本都要转义
+        return '<option value="'+escHtml(d.name)+'">'+escHtml(d.name)+' · '+d.train_count+'/'+d.val_count+' · '+d.num_classes+'类（'+escHtml(d.classes.join('/'))+'）</option>';
       }).join('') || '<option value="">未发现数据集</option>';
   });
   api('/api/train/backbones').then(function(res){
@@ -10646,7 +10721,7 @@ function initTrainMeta(){
     sel.innerHTML='<option value="" disabled selected>请选择基础模型</option>'+
       (list.length
         ? list.map(function(b){
-            return '<option value="'+b.file+'">'+b.file+'（'+fmtSize(b.size_bytes)+'）</option>';
+            return '<option value="'+escHtml(b.file)+'">'+escHtml(b.file)+'（'+fmtSize(b.size_bytes)+'）</option>';
           }).join('')
         : '<option value="" disabled>未发现基础模型，请点右侧「更新」下载</option>');
     // 恢复用户上次选择的基础模型
@@ -10694,10 +10769,10 @@ function openBackboneFetchDialog(){
     var rows = items.map(function(i){
       var mb = (i.size / 1024 / 1024).toFixed(1) + ' MB';
       return '<label style="display:flex;align-items:center;gap:6px;padding:2px 0;cursor:pointer">' +
-        '<input type="checkbox" class="bb-fetch" value="' + i.name + '"' +
+        '<input type="checkbox" class="bb-fetch" value="' + escHtml(i.name) + '"' +
         ((!i.exists && hasMissing) ? ' checked' : '') +
         ' onchange="bbUpdateToggleAllText()">' +
-        '<span style="flex:1;font-family:monospace;font-size:12px">' + i.name + '</span>' +
+        '<span style="flex:1;font-family:monospace;font-size:12px">' + escHtml(i.name) + '</span>' +
         '<span style="font-size:11px;color:var(--text-3)">' + mb +
         (i.exists ? ' · 已存在' : '') + '</span></label>';
     }).join('');
@@ -10776,7 +10851,7 @@ function openDatasetSplitDialog(){
   }
   confirmDialog('自动划分数据集',
     '<div style="text-align:left;font-size:13px;line-height:1.8">' +
-    '<p style="margin:0 0 8px">对数据集 <b>' + name + '</b> 执行自动划分：</p>' +
+    '<p style="margin:0 0 8px">对数据集 <b>' + escHtml(name) + '</b> 执行自动划分：</p>' +
     '<div style="display:flex;gap:10px;margin-bottom:8px">' +
     '  <label style="flex:1">验证集占比 ' +
     '    <select id="ds-split-ratio" class="input" style="width:100%">' +
@@ -10992,7 +11067,7 @@ function renderTrainJobs(){
       var rstage=(rep===0)
         ? '正在准备训练环境（扫描数据集 / AMP 校验），请稍候…'
         : ('第 '+rep+'/'+rtot+' 轮 · 预计剩余 '+fmtEta(rj?rj.eta_sec:null));
-      banner.innerHTML='⏳ 正在训练：<b>'+(rj?rj.job_name:'')+'</b> · '+rstage+'。训练期间智能检测与工业控制的推理入口均已锁定。';
+      banner.innerHTML='⏳ 正在训练：<b>'+escHtml(rj?(rj.job_name||''):'')+'</b> · '+escHtml(rstage)+'。训练期间智能检测与工业控制的推理入口均已锁定。';
     }
   }else{
     if(formCard) formCard.style.opacity='1';
@@ -11018,9 +11093,13 @@ function renderTrainJobs(){
 
   listEl.innerHTML=pageJobs.map(function(j){
     var st=TRAIN_STATUS[j.status]||TRAIN_STATUS.unregistered;
+    // 训练任务名是用户在表单里随手填的，可能带引号/尖括号甚至 ');alert(1)// 这类注入串。
+    // 显示位置用 escHtml；拼进 onclick('...') 的用 escAttrJs（JS+HTML 双层转义）。
+    var jnText = escHtml(j.job_name);          // 纯文本显示：任务名、data-name 属性
+    var jn     = escAttrJs(j.job_name);        // 内联事件参数：openTrainDetail('...') 等
     var checked=trainChecked[j.job_name]?'checked':'';
     var checkbox=trainEdit
-      ? '<input type="checkbox" class="train-cb" data-name="'+j.job_name+'" '+checked+(j.status==='running'?' disabled':'')+' onchange="onTrainCb(this)">'
+      ? '<input type="checkbox" class="train-cb" data-name="'+jnText+'" '+checked+(j.status==='running'?' disabled':'')+' onchange="onTrainCb(this)">'
       : '';
     var mid='';
     if(j.status==='running'){
@@ -11034,13 +11113,13 @@ function renderTrainJobs(){
       mid='<div class="tj-sub">'+
         (j.best_map50!=null?('best mAP50：<b>'+j.best_map50+'</b>'):'')+
         (j.elapsed_sec?(' · 耗时 '+fmtDuration(j.elapsed_sec)):'')+
-        (j.dataset_name?(' · 数据集 '+j.dataset_name):'')+'</div>';
+        (j.dataset_name?(' · 数据集 '+escHtml(j.dataset_name)):'')+'</div>';
     }
     var btns=jobActionButtons(j);
     return '<div class="train-job-card">'+
       '<div class="tj-left">'+checkbox+'</div>'+
       '<div class="tj-main">'+
-        '<div class="tj-top"><span class="tj-name">'+j.job_name+'</span>'+
+        '<div class="tj-top"><span class="tj-name">'+jnText+'</span>'+
         '<span class="tj-status '+st.cls+'">'+st.text+'</span></div>'+
         mid+
       '</div>'+
@@ -11051,23 +11130,26 @@ function renderTrainJobs(){
 }
 
 function jobActionButtons(j){
+  // 任务名要塞进 onclick 的单引号里当 JS 字符串，必须用 escAttrJs 双层转义，
+  // 否则名字里带 ' 或 ');alert(1)// 就能闭合函数调用、执行任意代码。
+  var jn = escAttrJs(j.job_name);
   var b='';
-  b+='<button class="btn btn-primary btn-sm" onclick="openTrainDetail(\''+j.job_name+'\')">详情</button>';
+  b+='<button class="btn btn-primary btn-sm" onclick="openTrainDetail(\''+jn+'\')">详情</button>';
   if(j.status==='running'){
-    b+='<button class="btn btn-ghost btn-sm" style="color:#e57373;border-color:#5a3a3a" onclick="openTrainStop(\''+j.job_name+'\')">停止</button>';
+    b+='<button class="btn btn-ghost btn-sm" style="color:#e57373;border-color:#5a3a3a" onclick="openTrainStop(\''+jn+'\')">停止</button>';
   }else{
     var canResume=(j.status==='paused'||j.status==='failed'||j.status==='interrupted')&&j.has_last&&!trainHasRunning;
     if(j.status==='paused'||j.status==='failed'||j.status==='interrupted'){
       b+='<button class="btn btn-ghost btn-sm" '+(canResume?'':'disabled title="'+(trainHasRunning?'有训练任务进行中':'暂无可续训权重')+'"')+
-        ' onclick="resumeTrainJob(\''+j.job_name+'\')">断点续训</button>';
+        ' onclick="resumeTrainJob(\''+jn+'\')">断点续训</button>';
     }
     if(j.has_report){
-      b+='<button class="btn btn-ghost btn-sm" onclick="viewTrainReport(\''+j.job_name+'\')">查看报告</button>';
+      b+='<button class="btn btn-ghost btn-sm" onclick="viewTrainReport(\''+jn+'\')">查看报告</button>';
     }
     if(j.status==='done'&&j.has_best){
-      b+='<button class="btn btn-ghost btn-sm" onclick="openTrainExport(\''+j.job_name+'\')">导出模型</button>';
+      b+='<button class="btn btn-ghost btn-sm" onclick="openTrainExport(\''+jn+'\')">导出模型</button>';
     }
-    b+='<button class="btn btn-ghost btn-sm" style="color:#e57373;border-color:#5a3a3a" onclick="deleteTrainJob(\''+j.job_name+'\')">删除</button>';
+    b+='<button class="btn btn-ghost btn-sm" style="color:#e57373;border-color:#5a3a3a" onclick="deleteTrainJob(\''+jn+'\')">删除</button>';
   }
   return b;
 }
@@ -11146,7 +11228,7 @@ function deleteSelectedTrainJobs(){
   });
 }
 function deleteTrainJob(name){
-  confirmDialog('删除训练任务','确定删除任务「'+name+'」吗？<br>仅删除训练输出目录与记录，已入库的模型不会被删除。',function(){
+  confirmDialog('删除训练任务','确定删除任务「'+escHtml(name)+'」吗？<br>仅删除训练输出目录与记录，已入库的模型不会被删除。',function(){
     api('/api/train/jobs/'+encodeURIComponent(name),{method:'DELETE'}).then(function(res){
       if(res.data&&res.data.ok){ toast('已删除','success'); loadTrainJobs(); }
       else toast((res.data&&res.data.msg)||'删除失败','error');
@@ -11233,10 +11315,18 @@ function openTrainDetail(name){
     document.getElementById('train-detail-modal').classList.add('show');
   });
 }
-function row(k,v){ return '<tr><th>'+k+'</th><td>'+(v==null||v===''?'-':v)+'</td></tr>'; }
+// 训练详情里的「一行键值」小工具。k 都是代码里写死的字段名（安全），
+// v 可能是用户可控数据（任务名/数据集名/模型文件名），默认做 HTML 转义。
+// 极少数情况 v 是已经拼好的安全 HTML（比如 userLabel 生成的span），传 raw=true 跳过转义。
+function row(k,v,raw){
+  var text=(v==null||v==='')?'-':(raw?v:escHtml(v));
+  return '<tr><th>'+k+'</th><td>'+text+'</td></tr>';
+}
 function renderTrainDetail(j){
   var st=TRAIN_STATUS[j.status]||TRAIN_STATUS.unregistered;
-  document.getElementById('td-title').innerHTML=j.job_name+' <span class="tj-status '+st.cls+'">'+st.text+'</span>';
+  // 任务名：显示用 escHtml；拼进 onclick('...') 用 escAttrJs（JS+HTML 双层）。
+  var jnText=escHtml(j.job_name), jn=escAttrJs(j.job_name);
+  document.getElementById('td-title').innerHTML=jnText+' <span class="tj-status '+st.cls+'">'+st.text+'</span>';
   var body=document.getElementById('td-body');
 
   var metrics='';
@@ -11251,10 +11341,11 @@ function renderTrainDetail(j){
       '</tbody></table></div>';
   }
 
+  // 产物文件名 / 入库模型名可能带特殊字符，拼 HTML 前逐个转义。<br> 是固定分隔符，拼在转义之后。
   var artifacts=(j.artifacts&&j.artifacts.length)
-    ? j.artifacts.map(function(a){return a.file+'（'+fmtSize(a.size_bytes)+'）';}).join('<br>')
+    ? j.artifacts.map(function(a){return escHtml(a.file)+'（'+fmtSize(a.size_bytes)+'）';}).join('<br>')
     : '训练开始后生成';
-  var libStatus = j.model_file ? ('已入库：'+j.model_file) : '未入库';
+  var libStatus = j.model_file ? ('已入库：'+escHtml(j.model_file)) : '未入库';
 
   var live='';
   if(j.status==='running'){
@@ -11272,8 +11363,9 @@ function renderTrainDetail(j){
         row('任务名', j.job_name)+
         row('数据集', j.dataset_name)+
         row('基础模型', j.backbone_file)+
-        // 创建人统一走 userLabel：实时名 + user_code（溯源）+ 已删号样式
-        row('创建人', userLabel(j.created_by, j.creator_code, j.creator_deleted))+
+        // 创建人统一走 userLabel：实时名 + user_code（溯源）+ 已删号样式。
+        // userLabel 内部已 escHtml，生成的 span 是安全 HTML，这里传 raw=true 别再转义一遍。
+        row('创建人', userLabel(j.created_by, j.creator_code, j.creator_deleted), true)+
         row('开始时间', j.started_at||j.created_at)+
         row('结束时间', j.finished_at)+
         row('总耗时', fmtDuration(j.elapsed_sec))+
@@ -11288,18 +11380,18 @@ function renderTrainDetail(j){
     live+metrics+
     '<div class="td-grid">'+
       '<div class="td-section"><h4>产物文件</h4><div>'+artifacts+'</div><div style="margin-top:8px">模型库：'+libStatus+'</div></div>'+
-      '<div class="td-section"><h4>日志尾部</h4><pre class="td-log">'+(j.log_tail||'暂无日志')+'</pre></div>'+
+      '<div class="td-section"><h4>日志尾部</h4><pre class="td-log">'+escHtml(j.log_tail||'暂无日志')+'</pre></div>'+
     '</div>';
 
   var foot=document.getElementById('td-foot');
   var fb='';
   if(j.status==='running'){
-    fb='<button class="btn btn-ghost" style="color:#e57373;border-color:#5a3a3a" onclick="closeModal(\'train-detail-modal\');openTrainStop(\''+j.job_name+'\')">停止训练</button>';
+    fb='<button class="btn btn-ghost" style="color:#e57373;border-color:#5a3a3a" onclick="closeModal(\'train-detail-modal\');openTrainStop(\''+jn+'\')">停止训练</button>';
   }else{
     var canResume=(j.status==='paused'||j.status==='failed'||j.status==='interrupted')&&j.has_last&&!trainHasRunning;
-    if(j.has_last) fb+='<button class="btn btn-ghost" '+(canResume?'':'disabled')+' onclick="closeModal(\'train-detail-modal\');resumeTrainJob(\''+j.job_name+'\')">断点续训</button>';
-    if(j.has_report) fb+='<button class="btn btn-ghost" onclick="viewTrainReport(\''+j.job_name+'\')">查看完整报告</button>';
-    if(j.status!=='running') fb+='<button class="btn btn-ghost" style="color:#e57373;border-color:#5a3a3a" onclick="closeModal(\'train-detail-modal\');deleteTrainJob(\''+j.job_name+'\')">删除任务</button>';
+    if(j.has_last) fb+='<button class="btn btn-ghost" '+(canResume?'':'disabled')+' onclick="closeModal(\'train-detail-modal\');resumeTrainJob(\''+jn+'\')">断点续训</button>';
+    if(j.has_report) fb+='<button class="btn btn-ghost" onclick="viewTrainReport(\''+jn+'\')">查看完整报告</button>';
+    if(j.status!=='running') fb+='<button class="btn btn-ghost" style="color:#e57373;border-color:#5a3a3a" onclick="closeModal(\'train-detail-modal\');deleteTrainJob(\''+jn+'\')">删除任务</button>';
   }
   fb+='<button class="btn btn-primary" onclick="closeModal(\'train-detail-modal\')">关闭</button>';
   foot.innerHTML=fb;

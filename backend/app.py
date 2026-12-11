@@ -3910,6 +3910,7 @@ _ORPHAN_DIRS = (
     os.path.join("images"),     # 原图
     os.path.join("videos"),     # 原视频
     os.path.join("boxes"),      # 框数据 JSON（原 results/images、results/videos 已合并到这里）
+    os.path.join("feedback"),   # 反馈配图（按 uid 分两层子目录，下面用递归扫）
 )
 _ORPHAN_SAFE_SECONDS = 180   # 刚生成不到 3 分钟的文件跳过：可能正在上传/推理中
 
@@ -3934,6 +3935,19 @@ def _sweep_orphan_files(dry=False, deadline=None, min_age=None):
                 )
                 for r in cur.fetchall():
                     keep.add(r["u"])
+
+            # 反馈配图的保留清单：反馈主表和回复消息表的 images 是逗号分隔的 URL 串。
+            # 这里要拆开逐个加进 keep，否则正常反馈的配图会被当成孤儿误删。
+            # （删反馈时后端已经会主动删图，这里只是兜底保护"还活着"的反馈图。）
+            for fb_table in ("feedbacks", "feedback_messages"):
+                cur.execute(
+                    f"SELECT images FROM {fb_table} "
+                    f"WHERE images IS NOT NULL AND images <> ''"
+                )
+                for r in cur.fetchall():
+                    for u in (r["images"] or "").split(","):
+                        if u and u.startswith("/uploads/feedback/"):
+                            keep.add(u)
     finally:
         conn.close()
 
@@ -3946,35 +3960,41 @@ def _sweep_orphan_files(dry=False, deadline=None, min_age=None):
         base = os.path.join(UPLOAD_DIR, sub)
         if not os.path.isdir(base):
             continue
-        for name in os.listdir(base):
-            p = os.path.join(base, name)
-            if not os.path.isfile(p):
-                continue
-            scanned += 1
-            url = "/uploads/" + os.path.relpath(p, UPLOAD_DIR).replace(os.sep, "/")
-            if url in keep:
-                continue
-            try:
-                mtime = os.path.getmtime(p)
-                size = os.path.getsize(p)
-            except OSError:
-                continue
-            if now - mtime < (_ORPHAN_SAFE_SECONDS if min_age is None else min_age):
-                skipped += 1          # 太新，可能是正在写入的文件
-                continue
-            if dry:
-                deleted += 1
-                freed += size
-                continue
-            if _del_upload(url):
-                deleted += 1
-                freed += size
-            else:
-                failed += 1
-                if len(samples) < 5:
-                    samples.append(name)
-            if deadline and time.monotonic() > deadline:
-                truncated = True
+        # 用 os.walk 递归遍历：images/videos/boxes 是平铺的，feedback 却是
+        # feedback/{uid}/xxx.png 两层结构，老的 os.listdir 只扫一层会漏掉反馈图。
+        # 递归对平铺目录也照样扫得到，不影响原有三类目录。
+        for root, dirs, files in os.walk(base):
+            for name in files:
+                p = os.path.join(root, name)
+                if not os.path.isfile(p):
+                    continue
+                scanned += 1
+                url = "/uploads/" + os.path.relpath(p, UPLOAD_DIR).replace(os.sep, "/")
+                if url in keep:
+                    continue
+                try:
+                    mtime = os.path.getmtime(p)
+                    size = os.path.getsize(p)
+                except OSError:
+                    continue
+                if now - mtime < (_ORPHAN_SAFE_SECONDS if min_age is None else min_age):
+                    skipped += 1      # 太新，可能是正在写入的文件
+                    continue
+                if dry:
+                    deleted += 1
+                    freed += size
+                    continue
+                if _del_upload(url):
+                    deleted += 1
+                    freed += size
+                else:
+                    failed += 1
+                    if len(samples) < 5:
+                        samples.append(name)
+                if deadline and time.monotonic() > deadline:
+                    truncated = True
+                    break
+            if truncated:
                 break
         if truncated:
             break
@@ -4091,6 +4111,47 @@ def list_users():
         conn.close()
 
 
+# ==================== 删号后的隐私收尾（三条删除路径共用） ====================
+def _purge_user_private_data(uid):
+    """账号行删除之后的统一收尾：清内存在线状态 + 删磁盘头像。
+
+    为什么抽成一个函数：
+      删账号一共有三条路——用户自己注销、管理员单个删、管理员批量删。
+      以前只有"自己注销"会删头像，管理员删号会把头像文件留在磁盘上，
+      而孤儿文件回收又不扫 avatars 目录，那些头像就成了永远清不掉的垃圾。
+      现在三条路都调这里，不管从哪个入口删，隐私数据都清得一样干净。
+
+    这个函数只管两样东西：
+      1. 内存里的在线状态（ONLINE_MAP）——不清的话用户管理页会显示"幽灵在线"。
+      2. 磁盘上的头像文件——按 uid 固定命名 u{uid}.扩展名，只删本人的。
+
+    故意不做的两件事：
+      - 不碰检测记录/文章/训练任务/反馈等业务数据，那些是刻意保留的历史数据，
+        页面上靠 LEFT JOIN 显示"用户已注销"，删了反而看不到历史了。
+      - 不碰 session（退出登录）。只有"注销删的是自己"才需要清 session，
+        管理员删别人时不能把管理员自己的登录状态清掉，所以那步留在注销函数里。
+
+    删文件失败不会让删号失败：账号行已经删了，没必要因为一张头像删不掉就报错回滚。
+    """
+    # 批量删除时 id 是从 JSON 过来的，可能是字符串；统一转 int 才能对上内存 key 和头像文件名
+    uid = int(uid)
+
+    # 在线状态是内存里的，不写库；账号没了就从表里移除，别留"幽灵在线"
+    ONLINE_MAP.pop(uid, None)
+
+    # 头像按 uid 固定命名（u{uid}.扩展名），只删本人的，别碰其他人的头像；
+    # 点号做分隔，所以删 uid=1 时不会误伤 u10.xxx / u11.xxx
+    try:
+        for fn in os.listdir(AVATAR_DIR):
+            if fn.startswith("u%d." % uid):
+                try:
+                    os.remove(os.path.join(AVATAR_DIR, fn))
+                except OSError:
+                    pass
+    except OSError:
+        pass
+
+
 @app.delete("/api/users/<int:uid>")
 @admin_required
 def delete_user(uid):
@@ -4101,6 +4162,8 @@ def delete_user(uid):
         with conn.cursor() as cur:
             cur.execute("DELETE FROM users WHERE id=%s", (uid,))
         conn.commit()
+        # 账号行删掉后统一收尾（在线状态 + 头像），和用户注销走同一套逻辑
+        _purge_user_private_data(uid)
         return jsonify({"ok": True})
     finally:
         conn.close()
@@ -4118,6 +4181,9 @@ def batch_delete_users():
     try:
         n = _batch_delete_rows(conn, "users", "id", ids)
         conn.commit()
+        # 每个被删的账号都走同一套收尾（在线状态 + 头像），别让头像留在磁盘上
+        for uid in ids:
+            _purge_user_private_data(uid)
         return jsonify({"ok": True, "deleted": n})
     finally:
         conn.close()
@@ -4829,22 +4895,11 @@ def close_account():
     finally:
         conn.close()
 
-    # 在线状态是内存里的，不写库；账号没了要从表里移除，否则用户管理页会显示"幽灵在线"。
-    ONLINE_MAP.pop(uid, None)
-
-    # 头像按 uid 固定命名（u{uid}.扩展名），只删本人的，别碰其他人的头像。
-    # 头像属于账号隐私数据，注销后没理由留在服务器上；删不掉也不影响注销结果。
-    try:
-        for fn in os.listdir(AVATAR_DIR):
-            if fn.startswith("u%d." % uid):
-                try:
-                    os.remove(os.path.join(AVATAR_DIR, fn))
-                except OSError:
-                    pass
-    except OSError:
-        pass
+    # 账号行删掉后的统一收尾（在线状态 + 头像），和管理员删号走同一个函数。
+    _purge_user_private_data(uid)
 
     # 本设备立即退出：清掉服务端 session，前端收到 ok 后再清浏览器本地记录并跳登录页。
+    # 这一步只属于注销（删的是自己）；管理员删别人时不能动自己的会话，所以留在调用方。
     session.clear()
     logger.info("[account] 用户主动注销 uid=%s", uid)
     return jsonify({"ok": True})
@@ -5263,6 +5318,18 @@ def reply_feedback(fid):
 @app.delete("/api/feedback/<int:fid>")
 @login_required
 def delete_feedback(fid):
+    """删除一条反馈（含对话记录与配图）。
+
+    谁能删（规则由需求定）：
+      1. 用户本人 —— 随时能删自己提交的反馈（原来就支持）。
+      2. 管理员 —— 只能删"提交人账号已注销"的反馈；账号还在的删不了，
+         返回拦截文案让前端弹给用户看。
+         原因：用户账号还在时，反馈是他的数据，管理员不能替他删；
+         只有人走了、数据成了无人认领的历史，管理员才能清理。
+
+    判断"账号是否注销"看的是 users 表里还有没有这一行（user_id 查不到 = 已注销），
+    和删除账号走的是同一个口径，不用额外的标志位。
+    """
     conn = db.get_db()
     img_urls = []
     try:
@@ -5271,8 +5338,20 @@ def delete_feedback(fid):
             fb = cur.fetchone()
             if not fb:
                 return jsonify({"ok": False, "msg": "反馈不存在"}), 404
+
+            # 不是提交人本人，才需要走管理员那条规则
             if fb["user_id"] != session["user_id"]:
-                return jsonify({"ok": False, "msg": "只能删除自己的反馈"}), 403
+                # 普通用户删别人的：维持原来的拦截
+                if session.get("role") != "admin":
+                    return jsonify({"ok": False, "msg": "只能删除自己的反馈"}), 403
+                # 管理员：查提交人账号是否还在，还在就不许删
+                cur.execute("SELECT 1 FROM users WHERE id=%s", (fb["user_id"],))
+                if cur.fetchone():
+                    return jsonify({
+                        "ok": False,
+                        "msg": "当前暂无权删用户的反馈提交记录，需等用户主动注销账号后才能删"
+                    }), 403
+                # 账号已注销 → 管理员放行
             if fb.get("images"):
                 img_urls.extend([u for u in fb["images"].split(",") if u])
             cur.execute("SELECT images FROM feedback_messages WHERE feedback_id=%s", (fid,))

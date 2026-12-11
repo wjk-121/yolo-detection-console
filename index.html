@@ -1467,13 +1467,14 @@
       </div>
       <div class="tbl-wrap" data-page-node-id="wu81cFXTUWoJ5yWeDfclUR">
         <table class="data" data-page-node-id="uZjUYESWRo3ruQrTXXnURd">
-          <colgroup id="articles-colgroup" data-page-node-id="1SdkfGR7zcw03bT84TRHG7"><col style="width:5%" data-page-node-id="Xr4fIRYIfSDH69VFAKSfER"><col style="width:22%" data-page-node-id="rrO1zpALLTEQWQ7UVxEToO"><col style="width:33%" data-page-node-id="MKXndQsf8q2FIp8V25WG2w"><col style="width:12%" data-page-node-id="ME2HdoVbbZYdgv1jslm8by"><col style="width:18%" data-page-node-id="7hr2dBwX4nZ4IsDuQVoHBo"><col style="width:10%" data-page-node-id="j5NoZrhdB6gnZmRjusrDd1"></colgroup>
-          <thead data-page-node-id="oWFJVWh6fG0S01TT3BKyhv"><tr data-page-node-id="7KqmaDA2gq0ld1eF8vDTb6">
-            <th class="cb-col" data-page-node-id="9eKmaDd2Q92df84A2ZQDye"><input type="checkbox" id="articles-checkall" onchange="toggleCheckAll(this,'.article-cb')" data-page-node-id="bvAHJaejcXwKb9jtuzzmG2"></th>
-            <th data-page-node-id="h6LMedOES0MjdvVkbK8F3U">标题</th><th class="hide-mobile" data-page-node-id="KvG6QGYLCwm8fEK25rnTJN">摘要</th><th data-page-node-id="krn62z6Ax4qr1VtcIEFETG">状态</th><th class="hide-mobile" data-page-node-id="cYxwZM4c8iUopg1X6ciu50">更新时间</th><th data-page-node-id="5fpe5yjSWNYA0xkxLfw2Fp">操作</th>
+          <!-- 列宽合计 100%：加了「发布人」「用户编号」两列后重新分配，摘要列适当压缩给新列腾地方 -->
+          <colgroup id="articles-colgroup"><col style="width:4%"><col style="width:16%"><col style="width:26%"><col style="width:9%"><col style="width:12%"><col style="width:11%"><col style="width:12%"><col style="width:10%"></colgroup>
+          <thead><tr>
+            <th class="cb-col"><input type="checkbox" id="articles-checkall" onchange="toggleCheckAll(this,'.article-cb')"></th>
+            <th>标题</th><th class="hide-mobile">摘要</th><th>状态</th><th class="hide-mobile">发布人</th><th class="hide-mobile">用户编号</th><th class="hide-mobile">更新时间</th><th class="art-ops-col">操作</th>
           </tr></thead>
           <tbody id="articles-tbody" data-page-node-id="AO2Qweig5BWH1SscDpFbJQ">
-            <tr data-page-node-id="maqzLUfQIj6JqW6LgJuzro"><td colspan="5" style="text-align:center;color:var(--text-3);padding:40px 0" data-page-node-id="iUlOYaEWoQJWjjUQBSb0ys">暂无数据</td></tr>
+            <tr><td colspan="8" style="text-align:center;color:var(--text-3);padding:40px 0">暂无数据</td></tr>
           </tbody>
         </table>
         <div class="pager" id="article-pager" data-page-node-id="vCpnomWelhcowcRTdy3JDF"><span id="article-count" data-page-node-id="BvvCeS6v8sYjNCmIEbeEFm">0</span></div>
@@ -1664,6 +1665,9 @@
              空态和分页器都在卡片内，不再直接浮在页面背景上。 -->
         <div class="tbl-wrap">
           <table class="data" data-page-node-id="4QUlAga6ySrCHUofKV3F61">
+            <!-- 列宽配置：标题列是阅读重点，给到 27%；其余按内容长短分配，合计 100%。
+                 没有 colgroup 时 fixed 布局会 8 列平均分，标题只剩 1/8 太窄，故显式定宽。 -->
+            <colgroup id="fb-admin-colgroup"><col style="width:9%"><col style="width:11%"><col style="width:12%"><col style="width:9%"><col style="width:27%"><col style="width:8%"><col style="width:14%"><col style="width:10%"></colgroup>
             <thead data-page-node-id="k7OuZ4EfE31uXyoJ2QRsDR"><tr data-page-node-id="873MVxiExFyNDhwyx1n3H6">
               <th data-page-node-id="0vQsCQkAvAHFujOOPiVEJr">提交者</th><th class="hide-mobile" data-page-node-id="k3YBbpZ0CAUyZYVTA3BCZq">用户编号</th><th class="hide-mobile" data-page-node-id="kEPnz5ZtIyBeGEQCe4HQpl">手机号</th><th class="hide-mobile" data-page-node-id="5aqbvNDnw1jALlssdbFRd2">类型</th><th data-page-node-id="ncwtydeV4XcUo1MGEYIw8J">标题</th><th data-page-node-id="x23PwftGUpE3kvWjJIZXVm">状态</th><th class="hide-mobile" data-page-node-id="5HQKeooNzHz9DExjUoi97y">提交时间</th><th data-page-node-id="cqhcO05IP5SlyK2CpQoyXQ">操作</th>
             </tr></thead>
