@@ -5,6 +5,7 @@ import json
 import time
 import uuid
 import functools
+import hmac
 import re
 from urllib.parse import urlsplit
 import shutil
@@ -290,6 +291,64 @@ def api_version():
     # no-cors 探测分不清"连上了"和"连不上"，所以这里显式放开 CORS，
     # 让 PPT 能拿到真实响应、从而准确判断在线状态。
     resp.headers["Access-Control-Allow-Origin"] = "*"
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+# ==================== 增量更新：忙状态探测 ====================
+# 增量包安装前要判断「后端现在有没有正在跑的任务」：有任务就中止安装，
+# 让用户等任务结束再升，避免停后端时把训练/检测做到一半。
+#
+# 安全设计（重要）：
+#   1. 这个接口要能被安装器（本机脚本）在无浏览器会话的情况下调用，所以不能套
+#      login_required；但也不能裸奔让局域网任何人探测，故要求带 token。
+#   2. token 用后端的会话密钥 SECRET_KEY（= data/session_secret.txt 里那串）。
+#      安装器本机读得到这个文件，外部机器读不到，等于一道本机证明。
+#   3. 只认 127.0.0.1 / ::1 本机来源，配合 token 双保险。
+#   token 通过 URL 查询串 ?token= 传（安装器用 urllib 调，最省事）。
+#
+# 返回：{"ok": true, "busy": 布尔, "busy_tasks": [是否在跑的任务名...]}
+#   busy=true 表示现在不能更新；busy=false 才是安全窗口。
+@app.get("/api/system/busy")
+def api_system_busy():
+    # 第 1 关：只许本机。局域网/公网来源直接拒。
+    if request.remote_addr not in ("127.0.0.1", "::1"):
+        return jsonify({"ok": False, "msg": "仅允许本机调用"}), 403
+    # 第 2 关：token 必须和后端会话密钥一致。hmac.compare_digest 防时序侧信道。
+    token = request.args.get("token", "") or ""
+    if not token or not hmac.compare_digest(token, str(SECRET_KEY)):
+        return jsonify({"ok": False, "msg": "token 无效"}), 403
+
+    busy_tasks = []
+    # ① 模型训练：训练锁被占（训练线程在跑）——停后端会直接中断训练。
+    try:
+        lk = trainer.lock_status()
+        if lk.get("locked"):
+            busy_tasks.append("模型训练")
+    except Exception:
+        pass  # 探测是尽力而为：任何一项检查出错都不能让更新流程整体崩掉
+    # ② 正在推理：图片/视频/网络流任一路在推理（含刚推理完的冷却窗口）。
+    try:
+        if _has_active_inference():
+            busy_tasks.append("目标检测推理")
+    except Exception:
+        pass
+    # ③ 实时视频流占用：流槽位非空说明有页面正开着实时检测。
+    try:
+        with _STREAM_SLOTS_LOCK:
+            if _STREAM_SLOTS:
+                busy_tasks.append("实时视频流")
+    except Exception:
+        pass
+    # ④ 标注结果合成：有 rid 正在后台合成带框文件。
+    try:
+        with _DL_LOCK:
+            if _DL_BUSY:
+                busy_tasks.append("标注结果合成")
+    except Exception:
+        pass
+
+    resp = jsonify({"ok": True, "busy": bool(busy_tasks), "busy_tasks": busy_tasks})
     resp.headers["Cache-Control"] = "no-store"
     return resp
 
