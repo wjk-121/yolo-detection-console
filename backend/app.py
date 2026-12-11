@@ -4341,9 +4341,13 @@ def create_user():
                 return jsonify({"ok": False, "msg": "该手机号已存在"}), 400
             if not username:
                 username = "user_" + "".join(random.choices(string.digits, k=6))
+            # 和注册页保持同一个口径：管理员手动建号也必须发一个 8 位用户编号。
+            # 之前这里漏了取号，导致管理员新增的用户编号是空的，历史筛选、详情这些靠编号的功能就认不了他。
+            # _gen_user_code 内部会查库保证不重复；传 conn 复用当前连接，不另开一条。
+            code = _gen_user_code(conn)
             try:
-                cur.execute("INSERT INTO users (username, password_hash, role, phone) VALUES (%s,%s,%s,%s)",
-                            (username, generate_password_hash(password), role, phone))
+                cur.execute("INSERT INTO users (username, password_hash, role, user_code, phone) VALUES (%s,%s,%s,%s,%s)",
+                            (username, generate_password_hash(password), role, code, phone))
             except pymysql.err.IntegrityError:
                 return jsonify({"ok": False, "msg": "用户名或手机号已存在"}), 400
         conn.commit()
