@@ -22,6 +22,7 @@ import subprocess
 import platform
 import importlib.util
 import webbrowser
+import json
 
 # 共享样式模块与 launcher.py 同目录；显式加路径，避免从非脚本目录调用时找不到
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -105,6 +106,88 @@ def python_info():
     return PY, platform.python_version()
 
 
+# =============================================================================
+# 区块：控制台展示用的信息读取（都是"真读文件/真问配置"，绝不写死假数据）
+# 下面三个函数分别回答三个问题：
+#   系统版本是多少、上一版安装包发了多少、后端数据库到底连的哪台库哪个账号。
+# 读取失败统一返回 None，由调用处显示"未知/未找到"，不让启动流程崩掉。
+# =============================================================================
+
+def read_system_version():
+    """读系统版本号。
+
+    真源是源码根目录下的 VERSION 文件（打包脚本 bump_version.py 也读它），
+    所以这里读出来的号和发布包里显示的系统版本永远是同一个，不会出现两套号。
+    """
+    try:
+        with open(os.path.join(EXE_DIR, "VERSION"), "r", encoding="utf-8-sig") as f:
+            value = f.read().strip()
+        return value or None
+    except OSError:
+        return None
+
+
+def read_installer_version():
+    """读"上次发包版本号"。
+
+    每次出全量安装包时，打包脚本会把版本号写进 build/installer.iss 的
+    AppVersion 行。开发版读这一行，就能告诉开发者"上一次发的是 1.0.14，
+    下一版该往 bigger 写"，不用去翻构建脚本或安装包文件名。
+
+    build 目录和源码目录是同级关系（都在项目根下面），所以用 EXE_DIR 的
+    上一级去找。两种常见编码都试一遍，读到空就当"未找到"。
+    """
+    iss = os.path.join(os.path.dirname(EXE_DIR), "build", "installer.iss")
+    for enc in ("utf-8-sig", "gbk"):
+        try:
+            with open(iss, "r", encoding=enc) as f:
+                for line in f:
+                    line = line.strip()
+                    if line.upper().startswith("APPVERSION="):
+                        return line.split("=", 1)[1].strip() or None
+        except (OSError, UnicodeDecodeError):
+            continue
+    return None
+
+
+def read_backend_config():
+    """读后端真正使用的数据库配置（启动时展示给开发者看，不写死）。
+
+    为什么要"问"后端而不是在启动器里手写 root/root：
+    后端配置在 backend/config.py 里，而且允许用 YOLO_DB_HOST / YOLO_DB_PORT /
+    YOLO_DB_USER / YOLO_DB_PASSWORD / YOLO_DB_NAME 等环境变量覆盖。如果启动器
+    写死一份，环境变量一改就对不上了。这里用"实际跑后端的同一个 Python 解释器"
+    去 import config 并把真实值打印成 JSON，读到的就是后端启动时真正用的那套。
+
+    一个细节：import config 会顺手创建或读取 .secret_key 文件。为了这次只读探测
+    不产生任何文件，给子进程临时塞一个 YOLO_SECRET 环境变量，让它直接走环境变量
+    分支，不落盘。这只影响密钥来源，和我们读的数据库字段无关。
+    """
+    code = (
+        "import sys,json;"
+        "sys.path.insert(0, sys.argv[1]);"
+        "import config;"
+        "print(json.dumps({"
+        "'host':config.DB_CONFIG['host'],"
+        "'port':config.DB_CONFIG['port'],"
+        "'user':config.DB_CONFIG['user'],"
+        "'password':config.DB_CONFIG['password'],"
+        "'db':config.DB_NAME,"
+        "'admin_phone':config.ADMIN_PHONE"
+        "},ensure_ascii=False))"
+    )
+    env = os.environ.copy()
+    env.setdefault("YOLO_SECRET", "console-probe-only")
+    try:
+        r = subprocess.run([PY, "-c", code, BACKEND], capture_output=True,
+                           text=True, timeout=30, env=env)
+        if r.returncode == 0 and r.stdout.strip():
+            return json.loads(r.stdout.strip())
+    except Exception:
+        pass
+    return None
+
+
 # 第 2 步完整性检查清单。
 # REQUIRED_FILES：缺一个就无法正常启动或页面残缺的核心文件。
 # REQUIRED_DIRS：必须存在且非空的目录（前端三件套 + 后端）。
@@ -156,8 +239,12 @@ def check_project_files():
 def check_environment():
     """启动前四项自检，任何一项失败立即退出。"""
     ui.welcome("通用智能检测平台  ·  开发版启动器", [
-        "工作模式 : 开发调试",
-        "数据库   : 系统 MySQL（3306）",
+        ui.meta("系统版本", read_system_version() or "未知"),
+        ui.meta("安装包版本", "开发调试版（未打包）"),
+        ui.meta("上次发包版本", read_installer_version() or "未找到发包记录",),
+        ui.meta("程序目录", EXE_DIR),
+        ui.meta("工作模式", "开发调试"),
+        ui.meta("数据库", "系统 MySQL（3306）"),
     ])
 
     py_path, py_ver = python_info()
@@ -189,9 +276,9 @@ def check_environment():
     ui.status(3, 4, "核心依赖", "已就绪")
 
     if port_in_use(PORT):
-        ui.status(4, 4, "服务端口", "已占用（复用现有服务）")
+        ui.status(4, 4, "服务端口", "%d（已占用，复用现有服务）" % PORT)
     else:
-        ui.status(4, 4, "服务端口", "空闲")
+        ui.status(4, 4, "服务端口", "%d（空闲）" % PORT)
 
 
 def find_mysql_server():
@@ -293,12 +380,36 @@ def wait_ready(timeout=30):
 def main():
     check_environment()
 
+    # 数据库信息：运行时真实读取后端 config，一行一条打印，不写死任何假数据。
+    # 读取失败就把每个字段标成"未读到"，绝不拿 root/root 之类的默认值冒充真实配置。
+    cfg = read_backend_config()
+    if cfg:
+        ui.connection_card(
+            [
+                ("连接名称", "YOLO 开发库"),
+                ("主机", str(cfg["host"])),
+                ("端口", str(cfg["port"])),
+                ("用户名", str(cfg["user"])),
+                ("密码", str(cfg["password"])),
+                ("数据库", str(cfg["db"])),
+            ],
+            note=[
+             "开发库为固定账号，仅供本机调试，请勿用于生产。",
+            ],
+        )
+    else:
+        ui.warn("数据库配置读取失败，连接信息暂不可用（不影响后端自行连接）。")
+
     lan_ip = get_lan_ip()
     ui.addresses(
         "http://127.0.0.1:%d" % PORT,
         "http://%s:%d" % (lan_ip, PORT) if lan_ip else "未检测到局域网 IP",
-        [("结束方式", "Ctrl+C"), ("日志输出", "实时显示")],
+        [("管理员手机号", (cfg or {}).get("admin_phone", "未读到")),
+         ("系统版本", read_system_version() or "未知"),
+         ("结束方式", "Ctrl+C"),
+         ("日志输出", "实时显示")],
     )
+    
     ui.info("正在初始化运行环境 ...")
 
     mysql_p = start_mysql()
@@ -316,7 +427,9 @@ def main():
         except Exception:
             pass
 
-    ui.info("服务运行中，按 Ctrl+C 停止后端并退出。")
+    ui.info("服务运行中，按 Ctrl+C 停止，不要直接关窗口。")
+    ui.info("项目目录：%s" % EXE_DIR)
+    ui.info("后端日志：backend\\logs\\app.log（每天滚动，确实落盘）。")
 
     try:
         while True:
