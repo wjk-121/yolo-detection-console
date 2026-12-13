@@ -239,9 +239,14 @@ def check_project_files():
 def check_environment():
     """启动前四项自检，任何一项失败立即退出。"""
     ui.welcome("通用智能检测平台  ·  开发版启动器", [
-        ui.meta("系统版本", read_system_version() or "未知"),
-        ui.meta("安装包版本", "开发调试版（未打包）"),
-        ui.meta("上次发包版本", read_installer_version() or "未找到发包记录",),
+        # 两套号分开注解：系统版本是内核/前端自检号，安装包版本才是客户升级看的号。
+        # 不加注解时普通开发者容易把 20261213a1 当成发版号，排查问题时对不上。
+        ui.meta("系统内核号", read_system_version() or "未知",
+                "（前端自检用，不是发版号）"),
+        ui.meta("安装包版本", "开发调试版（未打包）",
+                "（这里没出包，看下面上次发包号）"),
+        ui.meta("上次发包版本", read_installer_version() or "未找到发包记录",
+                "（客户机上装的就是这个号）"),
         ui.meta("程序目录", EXE_DIR),
         ui.meta("工作模式", "开发调试"),
         ui.meta("数据库", "系统 MySQL（3306）"),
@@ -405,7 +410,7 @@ def main():
         "http://127.0.0.1:%d" % PORT,
         "http://%s:%d" % (lan_ip, PORT) if lan_ip else "未检测到局域网 IP",
         [("管理员手机号", (cfg or {}).get("admin_phone", "未读到")),
-         ("系统版本", read_system_version() or "未知"),
+         ("系统内核号", read_system_version() or "未知"),
          ("结束方式", "Ctrl+C"),
          ("日志输出", "实时显示")],
     )

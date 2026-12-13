@@ -394,9 +394,10 @@ function syncNavGroupOpen(view){
 }
 
 // 侧栏版本号统一用 APP_VERSION 渲染（D-45）：避免「侧栏 v1.0 / 查询串 20261025 / APP_VERSION 20261029」三套号
+// 写成「内核」是为了和安装包版本（客户升级看的 1.0.x）区分开——这里显示的是前端自检号，不是发版号。
 function renderSideVersion(){
   var el = document.getElementById('side-version');
-  if(el) el.textContent = 'YOLO Console · ' + APP_VERSION;
+  if(el) el.textContent = 'YOLO Console · 内核 ' + APP_VERSION;
 }
 
 // 统一渲染头像元素：有 avatar_url 显示图片，否则回退用户名首字。
@@ -1316,7 +1317,7 @@ function renderDetectDownloadBtn(recordId){
 // 吞掉/缓冲（fetch 永远收不到第一个字节，页面卡死在"准备中"），而普通 JSON 请求全部
 // 正常 —— 因此只依赖已被验证可靠的 JSON 通道（启动/轮询/取消全用 GET + JSON）。
 // 另：版本自检（APP_VERSION 与 /api/version 不符则自动硬刷新），彻底杜绝“一直跑旧 JS”。
-var APP_VERSION = "20261124a5";
+var APP_VERSION = "20261213a2";
 var _dlBusy = false;        // 本页是否正在下载（即时防连点）
 var _dlWatch = null;        // 超时看门狗定时器
 var _dlCancelled = false;   // 是否为用户主动取消
