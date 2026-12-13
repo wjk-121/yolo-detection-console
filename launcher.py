@@ -382,6 +382,51 @@ def wait_ready(timeout=30):
     return False
 
 
+# =============================================================================
+# 区块：启动前自动同步版本号（B 方案的触发点之一）
+# 核心：把 VERSION 真源里的号，无脑铺到前后端那 5 处，省得开发者手动敲命令。
+# =============================================================================
+def auto_sync_version():
+    """启动后端前，无条件跑一次版本同步：把 VERSION 真源的值铺到 5 处。
+
+    【为什么无脑跑，不判断"前端改没改"】
+    bump_version.py --apply 是幂等的：5 处已经是真源值就跳过不写，不是才改。
+    所以每次启动跑一遍，既不会漏同步，也不会乱改文件——跑 1 次和 100 次效果一样。
+    判断"改没改"反而容易误判（文件时间戳会被打包/同步本身污染），纯属自找麻烦。
+
+    【同步脚本在哪、源码根是什么】
+    脚本在 build/bump_version.py（build 和本项目目录同级，都在项目根下）；
+    源码根就是本项目目录 EXE_DIR（VERSION 真源、backend、js、index.html 都在里面）。
+
+    【失败只警告、不中断】
+    这只是方便开发的动作，同步脚本找不到或报错都不该挡住后端启动。
+    真出了不一致的号，出包时还有 check_version_consistency 那道校验兜底拦着。
+    """
+    # 同步脚本路径：从本项目目录往上一级，进 build 目录
+    project_root = os.path.dirname(EXE_DIR)
+    checker = os.path.join(project_root, "build", "bump_version.py")
+    if not os.path.isfile(checker):
+        ui.warn("版本自动同步跳过（找不到 build\\bump_version.py，不影响启动）。")
+        return
+    try:
+        # 调用方式：用当前 Python 跑同步脚本，--apply=同步，--src=源码根目录
+        # 注意这里是"同步版本戳"，不是"升级版本号"——号还是 VERSION 文件里手填的那个。
+        result = subprocess.run(
+            [PY, checker, "--apply", "--src", EXE_DIR],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            universal_newlines=True, encoding="utf-8", errors="replace",
+        )
+        if result.returncode == 0:
+            ui.ok("版本号已自动同步（VERSION → 前后端 5 处）。")
+        else:
+            # 失败了只提示，不抛异常、不中断——详见函数开头说明
+            detail = (result.stdout or result.stderr or "").strip().splitlines()
+            ui.warn("版本号自动同步未成功（不影响启动）：%s"
+                    % (detail[-1] if detail else "未知原因"))
+    except Exception as e:
+        ui.warn("版本号自动同步出错（不影响启动）：%s" % e)
+
+
 def main():
     check_environment()
 
@@ -416,6 +461,10 @@ def main():
     )
     
     ui.info("正在初始化运行环境 ...")
+
+    # 启动前先把 VERSION 真源同步到前后端 5 处（B 方案触发点一）。
+    # 放在这里是为了让后端加载到的就是最新号，避免前端版本自检号对不上狂刷新。
+    auto_sync_version()
 
     mysql_p = start_mysql()
     backend_p = start_backend()
