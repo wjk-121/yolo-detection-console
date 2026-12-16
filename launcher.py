@@ -163,6 +163,10 @@ def read_backend_config():
     不产生任何文件，给子进程临时塞一个 YOLO_SECRET 环境变量，让它直接走环境变量
     分支，不落盘。这只影响密钥来源，和我们读的数据库字段无关。
     """
+    # 只探测「数据库连接信息」真正要用的 5 个字段。
+    # 注意：这里不再读 config.ADMIN_PHONE——新体系出厂不预置管理员手机号，
+    # 超管是首次打开网页自己在初始化页填的。以前探测它并在欢迎区显示，
+    # config.ADMIN_PHONE 改成空串后就变成一行空白，看着像没加载出来，已删掉。
     code = (
         "import sys,json;"
         "sys.path.insert(0, sys.argv[1]);"
@@ -172,8 +176,7 @@ def read_backend_config():
         "'port':config.DB_CONFIG['port'],"
         "'user':config.DB_CONFIG['user'],"
         "'password':config.DB_CONFIG['password'],"
-        "'db':config.DB_NAME,"
-        "'admin_phone':config.ADMIN_PHONE"
+        "'db':config.DB_NAME"
         "},ensure_ascii=False))"
     )
     env = os.environ.copy()
@@ -451,11 +454,13 @@ def main():
         ui.warn("数据库配置读取失败，连接信息暂不可用（不影响后端自行连接）。")
 
     lan_ip = get_lan_ip()
+    # 地址区右侧的补充信息：只列真实有意义的三项。
+    # 「管理员手机号」已移除——新体系不再预置管理员，首次打开网页自己在初始化页
+    # 填手机号+密码；之前那行读的是空的 config.ADMIN_PHONE，白占一行还让人误会。
     ui.addresses(
         "http://127.0.0.1:%d" % PORT,
         "http://%s:%d" % (lan_ip, PORT) if lan_ip else "未检测到局域网 IP",
-        [("管理员手机号", (cfg or {}).get("admin_phone", "未读到")),
-         ("系统内核号", read_system_version() or "未知"),
+        [("系统内核号", read_system_version() or "未知"),
          ("结束方式", "Ctrl+C"),
          ("日志输出", "实时显示")],
     )
