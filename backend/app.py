@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """YOLO 智能检测平台 · Flask 后端主应用（通用目标检测可视化服务）。"""
 import os
 import json
@@ -569,11 +569,38 @@ def login_required(fn):
     return wrapper
 
 
+# ==================== 角色判断（owner 也算管理员） ====================
+# 角色共三种：owner（超级管理员，全系统唯一，只能由初始化页创建）、
+# admin（普通管理员）、user（普通用户）。
+# 超管拥有普通管理员的全部权限，所以凡是"判断是不是管理员"的地方，owner 都要算。
+# 统一抽成函数，避免十几处判断各写各的、漏改一角导致超管功能用不了。
+
+def _is_admin_role(role):
+    """传入一个 role 字符串，判断它算不算"管理员"（owner 和 admin 都算）。"""
+    return role in ("admin", "owner")
+
+
+def _is_owner():
+    """当前登录者是不是超级管理员（owner）。"""
+    return session.get("role") == "owner"
+
+
+def _target_is_owner(cur, uid):
+    """查某个 uid 是不是超级管理员（防止别人删/改超管）。
+
+    传游标进来复用已有连接；查不到（账号已不在）返回 False。
+    """
+    cur.execute("SELECT role FROM users WHERE id=%s", (uid,))
+    row = cur.fetchone()
+    return bool(row and row.get("role") == "owner")
+
+
 def admin_required(fn):
     """管理员权限校验。
 
     先做与 login_required 一致的会话有效性校验（登录过期 / 账号禁用 / 被改密踢下线 /
     账号已删除），再判断角色 —— 避免失效会话仍能访问管理接口。
+    owner（超级管理员）和 admin（普通管理员）都算管理员。
     """
     @functools.wraps(fn)
     def wrapper(*args, **kwargs):
@@ -581,7 +608,7 @@ def admin_required(fn):
         if not ok:
             return jsonify({"ok": False, "msg": _KICK_MSGS.get(reason, "登录已失效，请重新登录"),
                             "reason": reason}), 401
-        if session.get("role") != "admin":
+        if not _is_admin_role(session.get("role")):
             return jsonify({"ok": False, "msg": "需要管理员权限"}), 403
         return fn(*args, **kwargs)
     return wrapper
@@ -600,7 +627,7 @@ def _request_device_id():
 
 def _has_industrial_access(uid):
     """是否拥有工业控制模块访问权限：管理员恒有，其余查 ext_module_access。"""
-    if session.get('role') == 'admin':
+    if _is_admin_role(session.get('role')):
         return True
     conn = db.get_db()
     try:
@@ -801,38 +828,143 @@ def init_models_db():
 
 
 def init_admin():
-    """若 users 表为空，创建默认 admin/admin 账号，并预置 user_code 与管理员手机号。
+    """启动时检查有没有超级管理员（owner），【绝不再自动建任何账号】。
 
-    - user_code：前端个人资料页/用户列表展示的 8 位用户编号，创建时一并写入。
-    - phone（管理员手机号）：来自 config.ADMIN_PHONE（默认值见 config.py，可由
-      环境变量 YOLO_ADMIN_PHONE 或打包 config.env 覆盖）。创建时一并写入，
-      对「已存在但 phone 为空」的历史 admin 也幂等补写，绝不覆盖页面上改过的号码。
-      这样开发环境（无 config.env、无打包启动器补写步骤）也能拿到正确手机号。
+    新方案（2026-12-16）：出厂时数据库是空的，不写 admin/admin、不写手机号。
+    首次启动时本函数只做检查：库里没有 owner 就打一条日志，等前端引导用户
+    去初始化页自己填手机号+密码创建超管（走 /api/bootstrap/init 接口）。
+
+    为什么不在这里建号：以前默认 admin/admin 是公开口令，任何人都知道，
+    安全隐患大；改成用户首次使用时自己设定凭据，出厂没有任何默认口令。
     """
-    phone = (config.ADMIN_PHONE or "").strip()
-    if len(phone) != 11 or not phone.isdigit() or not phone.startswith("1"):
-        phone = ""  # 非法则留空，不写入脏值
     conn = db.get_db()
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT COUNT(*) AS c FROM users")
-            if cur.fetchone()["c"] == 0:
-                code = db.gen_user_code()
-                cur.execute(
-                    "INSERT INTO users (username, password_hash, role, user_code, phone) "
-                    "VALUES (%s, %s, 'admin', %s, %s)",
-                    ("admin", generate_password_hash("admin"), code, phone),
-                )
-            elif phone:
-                # 历史库：管理员手机号缺失时幂等补写（不覆盖已设置的号码）
-                cur.execute(
-                    "UPDATE users SET phone=%s "
-                    "WHERE role='admin' AND (phone IS NULL OR phone='')",
-                    (phone,),
-                )
-        conn.commit()
+            cur.execute("SELECT COUNT(*) AS c FROM users WHERE role='owner'")
+            has_owner = cur.fetchone()["c"] > 0
+        if not has_owner:
+            logger.info("[boot] 未检测到超级管理员(owner)，等待前端引导初始化；"
+                        "初始化页填手机号+密码即可创建。")
+    except Exception as e:
+        # 检查失败不阻断启动：真正建号在初始化接口里，那里会重新查库并报错。
+        logger.warning("[boot] 检查 owner 失败（不影响启动）：%s", e)
     finally:
         conn.close()
+
+
+# ==================== 首次启动初始化（空库建超管） ====================
+# 这套接口解决"出厂空库"的问题：前端启动先问 status，要不要初始化；
+# 要的话用户自己填手机号+密码（Bark 可选），调 init 建出唯一的 owner。
+# 关键约束：只要库里已经有 owner，init 一律拒绝，绝不允许造第二个超管。
+
+# 初始化锁：把"查有没有 owner + 插入 owner"两步串起来，防止两个人同时点初始化
+# 各建一个超管。Flask 是单进程多线程，进程内这把锁就够用；再叠加用户名的
+# UNIQUE 约束作数据库级兜底，双保险。（连接池包装没有 begin()，这里用应用层锁）
+_BOOTSTRAP_LOCK = threading.Lock()
+
+
+def _has_owner():
+    """库里有没有超级管理员 owner。
+
+    首次启动门禁统一问这个函数：没有 owner 时，除了 /api/bootstrap/init，
+    其它能建号、能写 session 的接口都不该放行，否则有人绕过初始化页
+    直接注册/登录成普通用户，"必须自建超管"的规矩就形同虚设。
+    """
+    conn = db.get_db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT 1 FROM users WHERE role='owner' LIMIT 1")
+            return cur.fetchone() is not None
+    finally:
+        conn.close()
+
+
+@app.get("/api/bootstrap/status")
+def bootstrap_status():
+    """告诉前端：库里有没有超级管理员 owner（没有就该弹初始化页）。
+
+    这里只看 owner 在不在，不看 users 表空不空 —— 因为按新设计，
+    哪怕库里还有其它账号，只要 owner 没了就必须重新引导建超管。
+    这个接口不需要登录：首次启动时压根没有账号能登录。
+    """
+    conn = db.get_db()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT COUNT(*) AS c FROM users WHERE role='owner'")
+            has_owner = cur.fetchone()["c"] > 0
+        return jsonify({"ok": True, "need_init": not has_owner})
+    finally:
+        conn.close()
+
+
+@app.post("/api/bootstrap/init")
+def bootstrap_init():
+    """创建全系统唯一的超级管理员 owner，并让前端直接登录。
+
+    入参：phone（11 位手机号，必填）、password（≥6 位，必填）、
+          bark_key（可选，填了以后能走 Bark 验证码登录）。
+    防线：
+      1. 库里已有 owner → 拒绝（409），杜绝第二个超管；
+      2. 手机号格式校验 + 手机号/用户名唯一约束；
+      3. 进程内线程锁把"查 owner + 插入"串成一步，并发只有一个能建成。
+    建完账号后直接写入 session（跟注册即登录一个套路），前端不用再登录一次。
+    """
+    data = request.get_json(force=True, silent=True) or {}
+    phone = (data.get("phone") or "").strip()
+    password = data.get("password") or ""
+    bark_key = (data.get("bark_key") or "").strip()
+
+    # 校验：手机号 11 位、纯数字、1 开头（跟注册口径一致）
+    if len(phone) != 11 or not phone.isdigit() or not phone.startswith("1"):
+        return jsonify({"ok": False, "msg": "请输入正确的 11 位手机号"}), 400
+    if len(password) < 6:
+        return jsonify({"ok": False, "msg": "密码至少 6 位"}), 400
+
+    username = "admin"   # 用户名固定 admin（登录用手机号，用户名只是展示/唯一键）
+    # 线程锁：同一时刻只让一个请求走"查+插"，避免并发建出两个 owner。
+    # 锁内完成查重和插入；出锁前 commit，失败 rollback。
+    with _BOOTSTRAP_LOCK:
+        conn = db.get_db()
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT id FROM users WHERE role='owner'")
+                if cur.fetchone():
+                    return jsonify({"ok": False, "msg": "超级管理员已存在，不能重复初始化"}), 409
+                cur.execute("SELECT id FROM users WHERE username=%s", (username,))
+                if cur.fetchone():
+                    return jsonify({"ok": False, "msg": "用户名 admin 已被占用，无法初始化"}), 409
+                code = _gen_user_code(conn)   # 传连接（内部自己开游标查重），不是传游标
+                cur.execute(
+                    "INSERT INTO users (username, password_hash, role, user_code, phone, bark_key) "
+                    "VALUES (%s, %s, 'owner', %s, %s, %s)",
+                    (username, generate_password_hash(password), code, phone, bark_key or None),
+                )
+                uid = cur.lastrowid
+            conn.commit()
+        except pymysql.err.IntegrityError:
+            # 手机号/用户名唯一约束冲突（极端并发或多进程，DB 层再兜一道）
+            conn.rollback()
+            return jsonify({"ok": False, "msg": "初始化失败：手机号已被占用或已初始化，请刷新重试"}), 409
+        except Exception as e:
+            conn.rollback()
+            logger.error("[bootstrap] 初始化超管失败：%s", e)
+            return jsonify({"ok": False, "msg": "初始化失败，请稍后重试"}), 500
+        finally:
+            conn.close()
+
+    # 建完即登录：补齐完整会话字段（login_ts 缺失会被下一个请求判 expired 踢回登录页）
+    now = time.time()
+    session["user_id"] = uid
+    session["username"] = username
+    session["role"] = "owner"
+    session["login_ts"] = now
+    session["last_active"] = now
+    session["sv"] = 0
+    session.permanent = True
+    ONLINE_MAP[uid] = {"ts": now, "device": _parse_device()}
+    logger.info("[bootstrap] 超级管理员已创建 uid=%s phone=%s", uid, phone)
+    return jsonify({"ok": True, "user": {"id": uid, "username": username, "role": "owner",
+                                         "user_code": code, "phone": phone}})
 
 
 # ==================== 认证 ====================
@@ -895,6 +1027,10 @@ def _check_captcha(data):
 
 @app.post("/api/register")
 def register():
+    # 首次启动门禁（C 方案）：还没建超管时不许注册。
+    # 以前这里直接建 user 并写 session，手调接口就能绕过前端初始化页。
+    if not _has_owner():
+        return jsonify({"ok": False, "msg": "系统尚未初始化，请先创建超级管理员"}), 403
     data = request.get_json(force=True)
     ok, msg = _check_captcha(data)
     if not ok:
@@ -946,6 +1082,10 @@ def register():
 
 @app.post("/api/login")
 def login():
+    # 和注册同一道门禁：没超管时登录入口也不放行。
+    # 建超管走的是 /api/bootstrap/init，它成功后自己写 session，不依赖这里。
+    if not _has_owner():
+        return jsonify({"ok": False, "msg": "系统尚未初始化，请先创建超级管理员"}), 403
     data = request.get_json(force=True)
     phone = (data.get("phone") or "").strip()
     password = data.get("password") or ""
@@ -2861,7 +3001,7 @@ def _fetch_record_for_download(rid):
     conn = db.get_db()
     try:
         with conn.cursor() as cur:
-            if session.get("role") == "admin":
+            if _is_admin_role(session.get("role")):
                 cur.execute("SELECT * FROM detection_records WHERE id=%s", (rid,))
             else:
                 cur.execute("SELECT * FROM detection_records WHERE id=%s AND user_id=%s",
@@ -2975,7 +3115,7 @@ def download_marked(rid):
             _DL_TOKENS.pop(k, None)      # 顺带清理 5 分钟前的旧 token（孤儿），防 _DL_TOKENS 膨胀
     if not info or info["rid"] != rid:
         return jsonify({"ok": False, "msg": "下载凭证无效或已过期，请重新点击下载"}), 400
-    if info["user_id"] != session["user_id"] and session.get("role") != "admin":
+    if info["user_id"] != session["user_id"] and not _is_admin_role(session.get("role")):
         return jsonify({"ok": False, "msg": "下载凭证无效或已过期，请重新点击下载"}), 400
     path, name = info["path"], info["name"]
     if not os.path.exists(path):
@@ -3407,7 +3547,7 @@ def history_classes():
     try:
         with conn.cursor() as cur:
             ands, params = [], []
-            if session.get("role") != "admin":
+            if not _is_admin_role(session.get("role")):
                 ands.append("user_id=%s")
                 params.append(session["user_id"])
             wsql = (" WHERE " + " AND ".join(ands)) if ands else ""
@@ -3456,7 +3596,7 @@ def list_history():
             ands = []
             params = []
             # 普通用户只能看自己的记录；管理员可看全部
-            if session.get("role") != "admin":
+            if not _is_admin_role(session.get("role")):
                 ands.append("d.user_id=%s")
                 params.append(session["user_id"])
             elif user_filter == "__deleted__":
@@ -3571,7 +3711,7 @@ def record_detail(rid):
                    "WHERE d.id=%s")
             params = [rid]
             # 越权防护：普通用户只能读自己 user_id 下的记录，管理员不限。
-            if session.get("role") != "admin":
+            if not _is_admin_role(session.get("role")):
                 sql += " AND d.user_id=%s"
                 params.append(session["user_id"])
             cur.execute(sql, params)
@@ -3841,7 +3981,7 @@ def delete_history(rid):
                 (rid,),
             )
             _rows = [cur.fetchone()]
-            if session.get("role") != "admin":
+            if not _is_admin_role(session.get("role")):
                 cur.execute(
                     "DELETE FROM detection_records WHERE id=%s AND user_id=%s",
                     (rid, session["user_id"]),
@@ -3869,7 +4009,7 @@ def batch_delete_history():
     try:
         with conn.cursor() as cur:
             placeholders = ",".join(["%s"] * len(ids))
-            if session.get("role") != "admin":
+            if not _is_admin_role(session.get("role")):
                 cur.execute(
                     f"SELECT image_url, result_url, source_url FROM detection_records WHERE id IN ({placeholders}) AND user_id=%s",
                     ids + [session["user_id"]],
@@ -3880,7 +4020,7 @@ def batch_delete_history():
                     ids,
                 )
             _rows = cur.fetchall()
-            if session.get("role") != "admin":
+            if not _is_admin_role(session.get("role")):
                 cur.execute(
                     f"DELETE FROM detection_records WHERE id IN ({placeholders}) AND user_id=%s",
                     ids + [session["user_id"]],
@@ -3919,7 +4059,7 @@ def history_exists():
     try:
         with conn.cursor() as cur:
             placeholders = ",".join(["%s"] * len(ids))
-            if session.get("role") != "admin":
+            if not _is_admin_role(session.get("role")):
                 cur.execute(
                     f"SELECT id FROM detection_records WHERE id IN ({placeholders}) AND user_id=%s",
                     ids + [session["user_id"]],
@@ -3942,13 +4082,13 @@ def clear_history():
     conn = db.get_db()
     try:
         with conn.cursor() as cur:
-            if session.get("role") != "admin":
+            if not _is_admin_role(session.get("role")):
                 cur.execute("SELECT image_url, result_url, source_url FROM detection_records WHERE user_id=%s",
                             (session["user_id"],))
             else:
                 cur.execute("SELECT image_url, result_url, source_url FROM detection_records")
             _rows = cur.fetchall()
-            if session.get("role") != "admin":
+            if not _is_admin_role(session.get("role")):
                 cur.execute("DELETE FROM detection_records WHERE user_id=%s",
                             (session["user_id"],))
             else:
@@ -4219,6 +4359,9 @@ def delete_user(uid):
     conn = db.get_db()
     try:
         with conn.cursor() as cur:
+            # 超级管理员受保护：任何人都不能删（超管自己走这也不能删）。
+            if _target_is_owner(cur, uid):
+                return jsonify({"ok": False, "msg": "超级管理员账号不能删除"}), 403
             cur.execute("DELETE FROM users WHERE id=%s", (uid,))
         conn.commit()
         # 账号行删掉后统一收尾（在线状态 + 头像），和用户注销走同一套逻辑
@@ -4238,6 +4381,11 @@ def batch_delete_users():
         return jsonify({"ok": False, "msg": "没有可删除的用户（不能删自己）"}), 400
     conn = db.get_db()
     try:
+        # 超级管理员受保护：批量删的时候先把 owner 从名单里剔除，一个都不许删。
+        with conn.cursor() as cur:
+            ids = [i for i in ids if not _target_is_owner(cur, i)]
+        if not ids:
+            return jsonify({"ok": False, "msg": "超级管理员账号不能删除"}), 403
         n = _batch_delete_rows(conn, "users", "id", ids)
         conn.commit()
         # 每个被删的账号都走同一套收尾（在线状态 + 头像），别让头像留在磁盘上
@@ -4420,7 +4568,7 @@ def dashboard_stats():
             # 现在列表按人过滤：看不到别人的，也就不会再有这个矛盾。
             recent_where = ""
             recent_params = []
-            if session.get("role") != "admin":
+            if not _is_admin_role(session.get("role")):
                 recent_where = " WHERE d.user_id=%s"
                 recent_params.append(session["user_id"])
             cur.execute(
@@ -4503,6 +4651,10 @@ def update_user(uid):
     conn = db.get_db()
     try:
         with conn.cursor() as cur:
+            # 超级管理员受保护：不许降级（改 role）、不许禁用（改 status）。
+            # 否则先把 owner 改成 user 就能绕开上面的删除保护，等于白防。
+            if _target_is_owner(cur, uid):
+                return jsonify({"ok": False, "msg": "超级管理员账号不能修改角色或状态"}), 403
             cur.execute(f"UPDATE users SET {', '.join(fields)} WHERE id=%s", vals)
         conn.commit()
         return jsonify({"ok": True})
@@ -4933,6 +5085,10 @@ def close_account():
     密码必须在同一个事务里核验，防止"核验通过"到"真正删除"之间密码被改掉。
     """
     uid = session["user_id"]
+    # 超级管理员不许注销：这是全系统唯一的账号，删了就没人能再管理。
+    # 前端的注销入口照常显示（不藏），用户点了之后由这里返回明确提示。
+    if _is_owner():
+        return jsonify({"ok": False, "msg": "超级管理员账号不能注销，请先指定其它管理员"}), 403
     data = request.get_json(silent=True) or {}
     pwd = str(data.get("password") or "").strip()
     if not pwd:
@@ -5031,7 +5187,7 @@ EXT_MODULES = {
 @app.get("/api/ext/modules")
 @login_required
 def ext_modules():
-    is_admin = session.get("role") == "admin"
+    is_admin = _is_admin_role(session.get("role"))
     conn = db.get_db()
     try:
         with conn.cursor() as cur:
@@ -5138,6 +5294,9 @@ def send_bark_code():
 
 @app.post("/api/login-with-code")
 def login_with_code():
+    # Bark 验证码登录同样会写 session，没超管时一并挡掉。
+    if not _has_owner():
+        return jsonify({"ok": False, "msg": "系统尚未初始化，请先创建超级管理员"}), 403
     data = request.get_json(force=True)
     phone = (data.get("phone") or "").strip()
     code = (data.get("code") or "").strip()
@@ -5221,7 +5380,7 @@ def submit_feedback():
         conn = db.get_db()
         try:
             with conn.cursor() as cur:
-                cur.execute("SELECT username, bark_key FROM users WHERE role='admin' AND bark_key IS NOT NULL AND bark_key<>''")
+                cur.execute("SELECT username, bark_key FROM users WHERE role IN ('admin','owner') AND bark_key IS NOT NULL AND bark_key<>''")
                 admins = cur.fetchall()
         finally:
             conn.close()
@@ -5401,7 +5560,7 @@ def delete_feedback(fid):
             # 不是提交人本人，才需要走管理员那条规则
             if fb["user_id"] != session["user_id"]:
                 # 普通用户删别人的：维持原来的拦截
-                if session.get("role") != "admin":
+                if not _is_admin_role(session.get("role")):
                     return jsonify({"ok": False, "msg": "只能删除自己的反馈"}), 403
                 # 管理员：查提交人账号是否还在，还在就不许删
                 cur.execute("SELECT 1 FROM users WHERE id=%s", (fb["user_id"],))
@@ -5470,7 +5629,7 @@ def feedback_messages(fid):
             fb = cur.fetchone()
             if not fb:
                 return jsonify({"ok": False, "msg": "反馈不存在"}), 404
-            is_admin = session.get("role") == "admin"
+            is_admin = _is_admin_role(session.get("role"))
             if not is_admin and fb["user_id"] != session["user_id"]:
                 return jsonify({"ok": False, "msg": "无权查看"}), 403
             # sender_name 已走 users 实时名（单一数据源）；补 sender_deleted 标志供前端加"已删"样式。
@@ -5493,7 +5652,7 @@ def feedback_add_message(fid):
     content = (data.get("content") or "").strip()
     images = data.get("images") or []
     notify = 1 if data.get("notify") else 0
-    is_admin = session.get("role") == "admin"
+    is_admin = _is_admin_role(session.get("role"))
     sender = "admin" if is_admin else "user"
     if not content and not images:
         return jsonify({"ok": False, "msg": "请输入内容或上传图片"}), 400
@@ -5529,7 +5688,7 @@ def feedback_add_message(fid):
                     push_title = "您的反馈有新回复"
                     push_body = "反馈标题：%s\n管理员回复：%s" % (fb["title"], content[:100] or "（图片）")
                 else:
-                    cur.execute("SELECT username, bark_key FROM users WHERE role='admin' AND bark_key IS NOT NULL AND bark_key<>''")
+                    cur.execute("SELECT username, bark_key FROM users WHERE role IN ('admin','owner') AND bark_key IS NOT NULL AND bark_key<>''")
                     admins = cur.fetchall()
                     target_key = None
                     push_title = "反馈有新补充"
@@ -5552,7 +5711,7 @@ def feedback_add_message(fid):
 @app.post("/api/feedback/<int:fid>/read")
 @login_required
 def feedback_mark_read(fid):
-    is_admin = session.get("role") == "admin"
+    is_admin = _is_admin_role(session.get("role"))
     conn = db.get_db()
     try:
         with conn.cursor() as cur:
@@ -5787,7 +5946,7 @@ def arm_page_enter():
 def arm_page_heartbeat():
     uid = session.get('user_id')
     role = session.get('role')
-    if role != 'admin':
+    if not _is_admin_role(role):
         conn = db.get_db()
         try:
             with conn.cursor() as cur:
@@ -6559,7 +6718,7 @@ def sorter_records():
     # scope=me 只看自己的；scope=all 看全部人的 —— 但**普通用户强制只看自己的**
     # （这里兜底，不依赖前端是否隐藏了「全部」按钮）
     scope = (request.args.get("scope") or "all").strip().lower()
-    if session.get("role") != "admin":
+    if not _is_admin_role(session.get("role")):
         scope = "me"
     conn = db.get_db()
     try:
@@ -6600,7 +6759,7 @@ def sorter_record_delete(rid):
     if not ok:
         return err
     uid = session.get('user_id')
-    is_admin = (session.get('role') == 'admin')
+    is_admin = (_is_admin_role(session.get('role')))
     conn = db.get_db()
     try:
         with conn.cursor() as cur:
@@ -6625,7 +6784,7 @@ def sorter_records_delete_batch():
     if not ids:
         return jsonify({"ok": False, "msg": "ids 不能为空"}), 400
     uid = session.get('user_id')
-    is_admin = (session.get('role') == 'admin')
+    is_admin = (_is_admin_role(session.get('role')))
     conn = db.get_db()
     try:
         with conn.cursor() as cur:
@@ -6651,7 +6810,7 @@ def sorter_stats():
     # scope=me 只看自己的；scope=all 看全部人的 —— 但**普通用户强制只看自己的**，
     # 不依赖前端是否隐藏了「全部」按钮（纵深防御）
     scope = (request.args.get("scope") or "all").strip().lower()
-    if session.get("role") != "admin":
+    if not _is_admin_role(session.get("role")):
         scope = "me"
     user_sql = " AND user_id=%s" if scope == "me" else ""
     uid = session.get("user_id")

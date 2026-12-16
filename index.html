@@ -277,6 +277,38 @@
   </div>
 </section>
 
+<!-- ==================== 首次启动：系统初始化页 ====================
+     只在数据库里没有超级管理员(owner)时出现。用户在这里自己填手机号+密码创建超管，
+     出厂不带任何默认账号密码。样式整套复用登录卡，保持深色主题一致。
+     Bark Key 是可选的：填了以后忘密码能走验证码登录，不填也能正常用。 -->
+<section class="view" id="view-bootstrap">
+  <div class="login-page">
+    <div class="login-card">
+      <div class="login-left">
+        <div class="eyebrow">FIRST RUN</div>
+        <h1>初始化你的检测控制台</h1>
+        <p class="lead">检测到系统还没有超级管理员。请设置管理员的登录手机号和密码，这一步会创建全系统唯一的管理员账号。</p>
+        <ul class="login-bullets">
+          <li>手机号即登录账号，密码请牢记（忘了可进数据库重置）</li>
+          <li>该账号拥有全部管理权限，且不可被注销或删除</li>
+          <li>系统只初始化这一次，之后不会再出现本页</li>
+        </ul>
+      </div>
+      <div class="login-right">
+        <div class="eyebrow">ADMIN SETUP</div>
+        <h2>创建超级管理员</h2>
+        <p style="margin:-8px 0 18px;font-size:13px;color:var(--text-3)">仅首次启动时填写，提交后即登录</p>
+        <div class="field"><label><span class="req">*</span>管理员手机号</label><input type="tel" id="boot-phone" placeholder="请输入 11 位手机号" autocomplete="tel" maxlength="11"></div>
+        <div class="field pw"><label><span class="req">*</span>登录密码</label><input type="password" id="boot-password" placeholder="至少 6 位字符" autocomplete="new-password"></div>
+        <div class="field pw"><label><span class="req">*</span>确认密码</label><input type="password" id="boot-password2" placeholder="再次输入密码" autocomplete="new-password"></div>
+        <div class="field"><label>Bark Key <span style="font-weight:400;color:var(--text-3);font-size:12px">（选填，用于验证码登录/找回密码）</span></label><input type="text" id="boot-bark" placeholder="留空则不启用验证码登录" autocomplete="off"></div>
+        <button class="login-btn" onclick="doBootstrap()">完成初始化并登录</button>
+        <p style="margin-top:14px;font-size:12px;color:var(--text-3);line-height:1.6">提示：初始化完成后本页将不再出现。请妥善保存手机号与密码。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
 <!-- ===== 后台侧边栏模板 ===== -->
 <template id="tpl-sidebar" data-page-node-id="98QWn9qKiA5zG1u4kfQ1TZ">
   <aside class="sidebar" data-page-node-id="Rtf649w5j8szCuUlsXsqf7">

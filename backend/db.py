@@ -556,27 +556,6 @@ def _migrate():
     conn = _conn(DB_NAME)
     try:
       with conn.cursor() as cur:
-        # ---- 表注释：标明每张表用途（幂等，每次启动同步一遍，改注释只改这里） ----
-        _TABLE_COMMENTS = {
-            'users':             '用户账号表；并存放按用户隔离的机械臂策略配置（模式开关/行程偏好/类别映射/选中类别/标定等）',
-            'detection_records': '检测记录：图片/视频推理结果与产物路径',
-            'models':            '模型库元信息（models_lib 内可用权重）；is_current=1 为当前推理模型；classes 为类别名 JSON 数组',
-            'articles':          '系统公告（原“安全宣教”，页面文案已去安全帽化）',
-            'training_jobs':     '训练任务记录（状态/进度/产物）',
-            'arm_config':        '机械臂全局单行配置：串口、气泵 PWM、超时保护；另作新用户放置位列表与标定的默认模板',
-            'sort_records':      '自动分拣记录（按模型+日期；含触发用户名与放置位）',
-            'waypoints':         '动作组编辑器的途经点卡片（5 路 PWM），按用户隔离',
-            'action_groups':     '自定义动作组（流程图节点+连线 graph_json），按用户隔离；高级模式下按类别映射触发执行',
-            'feedbacks':         '用户反馈主表（类型/状态/回复）',
-            'feedback_messages': '反馈的往来消息（用户与管理员的对话记录）',
-            'ext_module_access': '拓展模块访问授权（哪个用户被授予哪个模块，如 industrial 工控页）',
-        }
-        for _t, _c in _TABLE_COMMENTS.items():
-            try:
-                cur.execute("ALTER TABLE `%s` COMMENT='%s'" % (_t, _c))
-            except Exception as e:
-                logger.debug("表注释同步失败 %s: %s", _t, e)
-
         # users 表历史新增列
         try:
             cur.execute("ALTER TABLE users ADD COLUMN role VARCHAR(16) NOT NULL DEFAULT 'user'")
@@ -901,6 +880,35 @@ def _migrate():
             )
         except Exception as e:
             logger.debug("迁移兼容（列/表已存在或旧库不支持）: %s", e)
+
+        # ---- 表注释：标明每张表用途（幂等，每次启动同步一遍，改注释只改这里） ----
+        # 【为什么放在这里，而不是函数开头】
+        # 有 5 张表（waypoints/action_groups/feedbacks/feedback_messages/ext_module_access）
+        # 是在本函数后半段才 CREATE TABLE 的。以前这段注释循环放在函数开头，
+        # 清库脚本第一次重建库时，这 5 张表还没建出来，ALTER ... COMMENT 直接失败，
+        # 失败又被下面的 try/except 静默吞掉，结果第一次建出来的库就有 5 张表没注释，
+        # 必须再启动一次后端补上。现在挪到所有建表语句都跑完之后再统一打注释，
+        # 清库一次就是完整状态，不用靠"再跑一遍后端"兜底。
+        _TABLE_COMMENTS = {
+            'users':             '用户账号表；并存放按用户隔离的机械臂策略配置（模式开关/行程偏好/类别映射/选中类别/标定等）',
+            'detection_records': '检测记录：图片/视频推理结果与产物路径',
+            'models':            '模型库元信息（models_lib 内可用权重）；is_current=1 为当前推理模型；classes 为类别名 JSON 数组',
+            'articles':          '系统公告（原“安全宣教”，页面文案已去安全帽化）',
+            'training_jobs':     '训练任务记录（状态/进度/产物）',
+            'arm_config':        '机械臂全局单行配置：串口、气泵 PWM、超时保护；另作新用户放置位列表与标定的默认模板',
+            'sort_records':      '自动分拣记录（按模型+日期；含触发用户名与放置位）',
+            'waypoints':         '动作组编辑器的途经点卡片（5 路 PWM），按用户隔离',
+            'action_groups':     '自定义动作组（流程图节点+连线 graph_json），按用户隔离；高级模式下按类别映射触发执行',
+            'feedbacks':         '用户反馈主表（类型/状态/回复）',
+            'feedback_messages': '反馈的往来消息（用户与管理员的对话记录）',
+            'ext_module_access': '拓展模块访问授权（哪个用户被授予哪个模块，如 industrial 工控页）',
+        }
+        for _t, _c in _TABLE_COMMENTS.items():
+            try:
+                cur.execute("ALTER TABLE `%s` COMMENT='%s'" % (_t, _c))
+            except Exception as e:
+                logger.debug("表注释同步失败 %s: %s", _t, e)
+
       conn.commit()
     finally:
         conn.close()

@@ -21,12 +21,11 @@ DB_CONFIG = {
 DEFAULT_DB_NAME = "yolo_console"
 DB_NAME = os.environ.get("YOLO_DB_NAME", DEFAULT_DB_NAME)
 
-# ---------- 管理员手机号 ----------
-# 默认管理员（admin/admin）的手机号，用于验证码登录 / 找回密码。
-# 优先级：环境变量 YOLO_ADMIN_PHONE > 本默认值。
-# 打包侧由 launcher 把 config.env 的 ADMIN_PHONE 经 YOLO_ADMIN_PHONE 注入，
-# 使后端取值与 config.env 一致；开发环境无 config.env，直接用本默认值。
-ADMIN_PHONE = os.environ.get("YOLO_ADMIN_PHONE", "18313133034")
+# ---------- 管理员手机号（已停用，保留变量只为兼容旧引用） ----------
+# 新方案：出厂时数据库不预置任何账号和手机号。首次启动由前端引导用户自己
+# 填手机号+密码创建唯一超级管理员（role=owner），手机号存在 users.phone 里。
+# 这里不再给默认值；如果还有环境变量传进来也只是留着，不再被初始化逻辑使用。
+ADMIN_PHONE = os.environ.get("YOLO_ADMIN_PHONE", "")
 
 # ---------- Flask ----------
 def _load_secret_key():

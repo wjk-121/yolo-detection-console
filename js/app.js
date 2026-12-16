@@ -5,6 +5,12 @@
 var API = window.API_BASE || '';
 var state = {
   currentUser: null,
+  // 首次启动门禁标记（A 方案总闸要用的"唯一开关"）：
+  //   null  = 页面刚打开，还没问后端"有没有超管"，此时一律先按"需要初始化"处理；
+  //   true  = 确认库里没有 owner，必须待在初始化页，别的页面一律不许去；
+  //   false = 确认已有 owner，正常走登录/首页/工作台。
+  // 只有 /api/bootstrap/status 的结果和 doBootstrap() 建号成功才会改这个值。
+  needInit: null,
   models: [],
   selectedImageFile: null,
   selectedImageName: '',
@@ -284,6 +290,14 @@ function clearLocalUserData(){
   dropByPrefix(sessionStorage, 'wb_scroll_');       // 各页面的滚动位置记忆
 }
 
+// ===== 角色判断统一入口 =====
+// 三种角色：owner（超级管理员，全系统唯一）、admin（普通管理员）、user（普通用户）。
+// 超管拥有管理员的全部权限，所以凡是"是不是管理员"的判断都要把 owner 算进去。
+// 统一走这个函数，避免前端十几处 role==='admin' 漏改导致超管功能用不了。
+function _roleIsAdminUser(role){ return role === 'admin' || role === 'owner'; }
+// 角色中文名：超管要显示成"超级管理员"，别混成"管理员"。
+function _roleLabel(role){ return role === 'owner' ? '超级管理员' : (role === 'admin' ? '管理员' : '普通用户'); }
+
 function api(path, opts){
   opts = opts || {};
   opts.credentials = 'same-origin';
@@ -440,7 +454,7 @@ function updateChromeUser(){
   var initial = (name || 'A').charAt(0).toUpperCase();
   document.querySelectorAll('.user-name').forEach(function(e){ e.textContent = name; });
   document.querySelectorAll('.role-tag').forEach(function(e){
-    e.textContent = state.currentUser.role === 'admin' ? '管理员' : '普通用户';
+    e.textContent = _roleLabel(state.currentUser.role);
   });
   document.querySelectorAll('.avatar').forEach(function(e){ _paintAvatar(e, av, initial); });
   // 顶栏用户名与头像（D-46 / D-30）：与个人中心共用同一口径，有图优先、无图回退首字
@@ -453,7 +467,7 @@ function updateChromeUser(){
     : '';
   document.querySelectorAll('.user-meta').forEach(function(e){ e.textContent = meta; });
   // 按角色隐藏管理菜单
-  var isAdmin = state.currentUser.role === 'admin';
+  var isAdmin = _roleIsAdminUser(state.currentUser.role);
   document.querySelectorAll('.nav-item[data-role="admin"]').forEach(function(el){
     el.style.display = isAdmin ? '' : 'none';
   });
@@ -491,18 +505,32 @@ function toggleNavGroup(e){
 }
 
 function go(view){
+  // ===== 首次启动门禁（A 方案总闸）=====
+  // 所有页面切换最终都会走 go()：地址栏 hash 变化、点按钮、按后退、控制台手调，
+  // 所以把"没建超管就只能待在初始化页"的判断放在这里，一处拦死。
+  // needInit 为 null（还没查完）或 true（库里确实没 owner）时，强制回初始化页；
+  // 只有 doBootstrap() 成功建完超管，把它置成 false，这道闸才放开。
+  // 反过来，已经确认有超管(false)时手敲 #bootstrap 也不让停在初始化页，
+  // 直接送回首页/工作台，免得看到一张提交必然失败的空表单。
+  if(state.needInit !== false && view !== 'bootstrap'){
+    view = 'bootstrap';
+  } else if(state.needInit === false && view === 'bootstrap'){
+    view = state.currentUser ? 'dash' : 'home';
+  }
   // 未登录访问受保护页面，跳登录
   if(PROTECTED.indexOf(view) >= 0 && !state.currentUser){
     view = 'login';
   }
-  // 普通用户访问管理页，跳工作台
+  // 普通用户访问管理页，跳工作台。
+  // owner（超级管理员）和 admin（普通管理员）一样，都能进这些管理页。
   var ADMIN_VIEWS = ['models','train','users','articles-admin'];
-  if(state.currentUser && state.currentUser.role !== 'admin' && ADMIN_VIEWS.indexOf(view) >= 0){
+  var _roleIsAdmin = state.currentUser && (state.currentUser.role === 'admin' || state.currentUser.role === 'owner');
+  if(state.currentUser && !_roleIsAdmin && ADMIN_VIEWS.indexOf(view) >= 0){
     view = 'dash';
     toast('该页面仅管理员可用');
   }
-  // industrial 模块权限由数据库控制：普通用户需被授权才能访问
-  if(view === 'industrial' && state.currentUser && state.currentUser.role !== 'admin'){
+  // industrial 模块权限由数据库控制：普通用户需被授权才能访问；管理员（含超管）恒有
+  if(view === 'industrial' && state.currentUser && !_roleIsAdmin){
     var checkExt = function(){
       api('/api/ext/modules').then(function(res){
         var visible = res.data.ok && res.data.modules && res.data.modules['industrial'];
@@ -556,7 +584,7 @@ function loadExtModules(){
     var mods = res.data.modules || {};
     var modsKey = Object.keys(mods).sort().join(',');
     var grid = document.getElementById('ext-poster-grid');
-    var isAdmin = state.currentUser && state.currentUser.role === 'admin';
+    var isAdmin = state.currentUser && _roleIsAdminUser(state.currentUser.role);
     document.getElementById('ext-perm-btn').style.display = isAdmin ? '' : 'none';
     state._extUsers = res.data.users || [];
     state._extGrants = res.data.grants || {};
@@ -784,6 +812,37 @@ function restoreLoginName(){
   }catch(e){}
 }
 document.addEventListener('DOMContentLoaded', restoreLoginName);
+
+// ==================== 首次启动：创建超级管理员 ====================
+// 只在数据库里没有 owner 时用。用户填手机号+密码（Bark 选填），提交给
+// /api/bootstrap/init；后端建好账号并返回登录态，前端写进 state 直接进工作台。
+// 注意：这里不校验图形验证码——首次启动没有任何账号，验证码体系还没建立。
+function doBootstrap(){
+  var ph=document.getElementById('boot-phone').value.trim();
+  var p=document.getElementById('boot-password').value;
+  var p2=document.getElementById('boot-password2').value;
+  var bark=document.getElementById('boot-bark').value.trim();
+  if(!ph||!p||!p2){ toast('请完整填写手机号和密码', 'warning'); return; }
+  if(!/^1\d{10}$/.test(ph)){ toast('请输入正确的 11 位手机号', 'warning'); return; }
+  if(p.length<6){ toast('密码至少 6 位', 'warning'); return; }
+  if(p!==p2){ toast('两次输入的密码不一致', 'warning'); return; }
+  api('/api/bootstrap/init', {method:'POST', body: JSON.stringify({phone:ph, password:p, bark_key:bark})})
+    .then(function(res){
+      if(res.data.ok){
+        // 超管已经建好，先关掉首次启动门禁，再进工作台。
+        // 顺序不能反：先 go('dash') 的话会被 go() 里的总闸弹回初始化页。
+        state.needInit = false;
+        state.currentUser = res.data.user;
+        updateChromeUser();
+        toast('初始化完成，欢迎使用！', 'success');
+        go('dash');
+        if(typeof resumePendingDeep === 'function') resumePendingDeep();
+      } else {
+        // 常见：手机号已被占、并发重复初始化、库里已有超管。后端返回明确原因。
+        toast(res.data.msg || '初始化失败', 'error');
+      }
+    }).catch(function(){ toast('网络错误，请检查网络连接', 'error'); });
+}
 
 function doLogin(){
   var u=document.getElementById('username').value.trim();
@@ -3869,11 +3928,11 @@ function loadHistory(){
   var filterItem = document.getElementById('history-user-filter');
   if(filterItem){
     var wrap = filterItem.closest('.filter-item');
-    if(wrap) wrap.style.display = (state.currentUser && state.currentUser.role === 'admin') ? '' : 'none';
+    if(wrap) wrap.style.display = (state.currentUser && _roleIsAdminUser(state.currentUser.role)) ? '' : 'none';
   }
   // 孤儿文件清理属于磁盘级操作，仅管理员可用
   var _co = document.getElementById('btn-cleanup-orphans');
-  if(_co) _co.style.display = (state.currentUser && state.currentUser.role === 'admin') ? '' : 'none';
+  if(_co) _co.style.display = (state.currentUser && _roleIsAdminUser(state.currentUser.role)) ? '' : 'none';
   var sel = document.getElementById('history-user-filter');
   // 每次进历史页都重新拉一次用户列表，不再"只加载一次"。
   // 原因：以前下拉框缓存了第一次的名字，改名后这里的文字还是旧的、也选不到新名，
@@ -3881,7 +3940,7 @@ function loadHistory(){
   // 现在每次刷新，显示的名字永远是最新的，筛选依据却是不变的编号。
   // 只有管理员才拉这个列表：普通用户本来就把筛选框隐藏了，且该接口是管理员专属，
   // 让他们发请求只会拿到 403，白白浪费一次网络调用。
-  if(sel && state.currentUser && state.currentUser.role === 'admin'){
+  if(sel && state.currentUser && _roleIsAdminUser(state.currentUser.role)){
     api('/api/usernames').then(function(res){
       if(res.data.ok){
         var cur = sel.value || 'all';   // 记住用户当前选中的编号，重建选项后恢复，避免筛选被悄悄重置
@@ -8601,7 +8660,7 @@ function restoreScrollPos(view){
 var _rawHashBeforeRoute = '';   // route() 改写前抓下的原始 hash（深链要用）
 function route(){
   var h=(location.hash||'#home').replace(/^#\/?/, '');
-  var allowed=['home','login','register','dash','detect','industrial','extensions','models','train','history','articles','users','articles-admin','profile','feedback'];
+  var allowed=['home','login','register','bootstrap','dash','detect','industrial','extensions','models','train','history','articles','users','articles-admin','profile','feedback'];
   if(allowed.indexOf(h)<0) h='home';
   // 原始 hash 必须在 go() 改写之前抓下来 —— go() 内部会 replaceState 成 '#'+view，
   // 未登录时受保护页面还会被顶成 login，目标视图就丢了。
@@ -8850,21 +8909,97 @@ function observeCounts(){
   document.querySelectorAll('.count').forEach(function(el){cio.observe(el)});
 }
 
-// ===== 启动：检查登录态 =====
-api('/api/me').then(function(res){
-  if(res.data.ok){
-    state.currentUser = res.data.user;
-    updateChromeUser();
-    // 自动恢复登录态，欢迎回来
-    toast('欢迎回来，'+res.data.user.username+'！', 'success');
+// ===== 启动：先看要不要初始化，再看登录态 =====
+// 新方案：数据库里没有超级管理员(owner)时，必须先走初始化页建超管。
+// 这一步放在 /api/me 之前——没建超管前，任何登录态都不该被当作有效使用。
+//
+// 【为什么要遮罩 + 重试，而不是失败就放行】
+// 以前 status 接口一报错就退回原来的登录流程，这正好是手改 hash 绕过初始化的口子。
+// 现在检查没出结果前一律用遮罩盖住页面，既不让用户点登录，也避免首屏先闪一下首页。
+// 确认完再决定去初始化页还是正常首页；后端暂时没起来就自动重试几次，最后给个手动重试按钮。
+
+// 页面刚打开时记住原始 hash：门禁检查期间会被临时改成 #bootstrap，
+// 确认已有超管后必须还原，否则会被自己锁在初始化页。
+var _startupHash = location.hash || '#home';
+var _bootCheckTries = 0;
+var _bootOverlay = null;
+
+// 显示/隐藏启动检查遮罩。样式直接写在元素上，不额外改 CSS 文件：
+// 遮罩只是启动几秒钟的临时层，用主题变量取色，跟深色界面保持一致。
+function showBootOverlay(msg, canRetry){
+  if(!_bootOverlay){
+    _bootOverlay = document.createElement('div');
+    _bootOverlay.id = 'boot-overlay';
+    _bootOverlay.style.cssText = 'position:fixed;inset:0;z-index:99999;display:flex;'
+      + 'align-items:center;justify-content:center;flex-direction:column;gap:14px;'
+      + 'background:rgba(27,34,45,.96);color:var(--text);font-size:15px;'
+      + 'text-align:center;padding:24px';
+    document.body.appendChild(_bootOverlay);
   }
-  route();
-  renderSideVersion();
-  // 深链：若启动时已登录（session 有效），route() 里的 applyDeepLink 会直接执行；
-  // 若未登录，applyDeepLink 已把目标存进 _pendingDeep，等登录成功后补跳。
-}).catch(function(){
-  route();
-});
+  _bootOverlay.innerHTML = '';
+  var tip = document.createElement('div');
+  tip.textContent = msg;
+  _bootOverlay.appendChild(tip);
+  if(canRetry){
+    var btn = document.createElement('button');
+    btn.className = 'btn btn-primary';
+    btn.textContent = '重试';
+    btn.onclick = retryBootstrap;   // 点重试从头再查一遍，次数清零
+    _bootOverlay.appendChild(btn);
+  }
+  _bootOverlay.style.display = 'flex';
+}
+function hideBootOverlay(){
+  if(_bootOverlay) _bootOverlay.style.display = 'none';
+}
+function retryBootstrap(){
+  _bootCheckTries = 0;
+  checkBootstrap();
+}
+
+function checkBootstrap(){
+  showBootOverlay(_bootCheckTries ? '正在重新检查系统状态…' : '正在检查系统初始化状态…', false);
+  api('/api/bootstrap/status').then(function(bres){
+    hideBootOverlay();
+    if(bres.data && bres.data.ok && bres.data.need_init){
+      // 需要初始化：关掉门，清掉登录态，强制停在初始化页，后面的 /api/me 一律不走。
+      state.needInit = true;
+      state.currentUser = null;
+      go('bootstrap');
+      renderSideVersion();
+      return;
+    }
+    // 不需要初始化（已有超管）→ 放行门禁，恢复原始 hash，再走原来的登录态恢复逻辑。
+    state.needInit = false;
+    history.replaceState(null, '', _startupHash);
+    api('/api/me').then(function(res){
+      if(res.data.ok){
+        state.currentUser = res.data.user;
+        updateChromeUser();
+        // 自动恢复登录态，欢迎回来
+        toast('欢迎回来，'+res.data.user.username+'！', 'success');
+      }
+      route();
+      renderSideVersion();
+      // 深链：若启动时已登录（session 有效），route() 里的 applyDeepLink 会直接执行；
+      // 若未登录，applyDeepLink 已把目标存进 _pendingDeep，等登录成功后补跳。
+    }).catch(function(){
+      route();
+    });
+  }).catch(function(){
+    // 关键：探测失败绝不能退回登录流程，那等于没超管也能随便逛。
+    // 先自动重试 3 次（后端可能正在启动），仍失败就给用户一个手动重试按钮。
+    _bootCheckTries++;
+    if(_bootCheckTries < 3){
+      showBootOverlay('连接后端失败，正在重试（'+_bootCheckTries+'/3）…', false);
+      setTimeout(checkBootstrap, 800);
+      return;
+    }
+    showBootOverlay('连不上后端，请确认服务已启动后再重试。', true);
+  });
+}
+checkBootstrap();
+
 applyDetectConfDefaults();   // 整页加载时拉取后端默认置信度并预填一次（仅此一次）
 observeReveal();
 observeCounts();
@@ -8893,7 +9028,7 @@ function renderUsers(){
   tbody.innerHTML='';
   rows.forEach(function(u){
     var tr=document.createElement('tr');
-    var roleText = u.role==='admin' ? '管理员' : '普通用户';
+    var roleText = _roleLabel(u.role);
     var statusBadge;
     if(u.status==='disabled'){
       statusBadge = '<span class="status-badge" style="color:#e57373">已拉黑</span>';
@@ -9375,7 +9510,7 @@ function loadProfile(){
     if(!res.data.ok) return;
     var u = res.data.user;
     document.getElementById('profile-name').textContent = u.username;
-    document.getElementById('profile-role').textContent = u.role==='admin'?'管理员':'普通用户';
+    document.getElementById('profile-role').textContent = _roleLabel(u.role);
     document.getElementById('profile-id').textContent = u.user_code || ('ID: ' + u.id);
     document.getElementById('profile-phone').textContent = u.phone || '—';
     document.getElementById('profile-created').textContent = u.created_at || '—';
@@ -9557,7 +9692,7 @@ function saveBarkKey(){
 var _fbImages = [];
 
 function loadFeedback(){
-  var isAdmin = state.currentUser && state.currentUser.role === 'admin';
+  var isAdmin = state.currentUser && _roleIsAdminUser(state.currentUser.role);
   // 管理员视图必须用 flex 显示（不能用 block）：CSS 里 #feedback-admin-view 是纵向 flex 容器，
   // 内部的 .tbl-wrap 靠 flex:1 吃掉剩余高度、才能把卡片和分页器撑到页面底部。
   // 这里若写成 block，内联样式会覆盖 CSS 的 display:flex，卡片就只按内容高度显示、下方留白。
@@ -9576,7 +9711,7 @@ function fbImgHtml(urls, size){
   }).join('') + '</div>';
 }
 function fbMsgBubble(m){
-  var myRole = (state.currentUser && state.currentUser.role === 'admin') ? 'admin' : 'user';
+  var myRole = (state.currentUser && _roleIsAdminUser(state.currentUser.role)) ? 'admin' : 'user';
   var isMe = m.sender === myRole;
   var imgs = m.images ? m.images.split(',').filter(Boolean) : [];
   var imgH = imgs.length ? '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;justify-content:'+(isMe?'flex-end':'flex-start')+';">' + imgs.map(function(u){
